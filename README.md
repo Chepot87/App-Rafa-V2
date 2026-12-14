@@ -1,4 +1,22 @@
-# App Rafa
+# App Rafa V2
+
+Private development repository, inherited from App Rafa V1. V1 remains frozen. V2 is not deployed; inherited public metadata and URLs refer to V1. Development Gate CLOSED for new features; no patient data.
+
+## V2 planning and evidence
+
+- [Master Product Blueprint V2.1 (preliminary)](docs/product/blueprint-v2.1.md)
+- [Requirements registry](docs/product/requirements.md)
+- [Content inventory](docs/product/content-inventory.md)
+- [Research register](docs/research/research-register.md)
+- [Risk register](docs/security/risk-register.md)
+- [Decision log](docs/decisions/decision-log.md)
+- [Foundation QA](docs/qa/foundation-batch.md)
+- [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
+
+Foundation checks: node --test tests/app.test.cjs tests/markup.test.cjs
+Inventory check: node scripts/content-inventory.cjs --check
+
+## Inherited V1 documentation (reference)
 
 Aplicación web en español, inglés y portugués brasileño para practicar categorías semánticas y vocabulario con acompañamiento de un adulto. HTML, CSS y JavaScript, sin compilación ni backend.
 
