@@ -6,7 +6,7 @@ const aidCodes={'Auditiva':'auditory','Visual':'visual','Táctil':'tactile','Ges
 export function selectionEvent({context,runId,attemptId,exercise,response,locale,offered=[],used=[],modelExposed=false,id=newId(),timestamp=new Date().toISOString()}){
  if(!contexts.includes(context)||!runId||!attemptId||!['es','en','pt-BR'].includes(locale)||!id||!Number.isFinite(Date.parse(timestamp)))throw Error('Invalid event identity');
  const result=evaluate(exercise,response);
- return Object.freeze({id,version:EVENT_VERSION,kind:response==='Sin respuesta'?'no-response':'selection',context,runId,attemptId,timestamp,locale,exercise:exercise.n,activityId:exercise.activityId,activityVersion:exercise.version,categoryId:exercise.categoryId,seed:exercise.seed,options:Object.freeze([...exercise.options]),target:exercise.target,response,result,offered:Object.freeze(offered.map(v=>aidCodes[v]).filter(Boolean)),used:Object.freeze(used.map(v=>aidCodes[v]).filter(Boolean)),modelExposed:Boolean(modelExposed)});
+ return Object.freeze({id,version:EVENT_VERSION,kind:response==='Sin respuesta'?'no-response':'selection',context,runId,attemptId,timestamp,locale,exercise:exercise.n,activityId:exercise.activityId,activityVersion:exercise.version,categoryId:exercise.categoryId,seed:exercise.seed,options:Object.freeze([...exercise.options]),target:exercise.target,stimulus:exercise.stimulus??null,response,result,offered:Object.freeze(offered.map(v=>aidCodes[v]).filter(Boolean)),used:Object.freeze(used.map(v=>aidCodes[v]).filter(Boolean)),modelExposed:Boolean(modelExposed)});
 }
 export function appendEvent(events,event){
  if(events.some(e=>e.id===event.id))return events;

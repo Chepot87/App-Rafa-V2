@@ -23,3 +23,6 @@ export function createExercise({activityId,categoryId,count,n=1,seed,targetId}){
  return Object.freeze({n,activityId,categoryId,count,seed,version:ACTIVITY_VERSION,target,options:Object.freeze(shuffle([target,...foils],rng))});
 }
 export function evaluate(exercise,response){if(response==='Sin respuesta')return 'Sin respuesta';if(!exercise.options.includes(response))throw Error('Response is not an offered option');return response===exercise.target?'Correcto':'Incorrecto'}
+
+// Category matching is a distinct activity using the same selection evaluator.
+export function createMatchExercise({categoryId,n=1,seed,targetId}){const same=pools(categoryId)[0];if(!same.some(i=>i.id===targetId))throw Error('Invalid matching stimulus');const rng=random(seed,'match:'+categoryId+':'+n);const foils=shuffle(categories.filter(c=>c.id!==categoryId).map(c=>c.id),rng).slice(0,3);return Object.freeze({n,activityId:'match',categoryId,count:foils.length+1,seed,version:ACTIVITY_VERSION,stimulus:targetId,target:categoryId,options:Object.freeze(shuffle([categoryId,...foils],rng))})}
