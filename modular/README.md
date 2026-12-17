@@ -24,3 +24,7 @@ A single append-only demo event log captures each accepted selection with UUID, 
 ## F1.5 - Local checkpoints
 
 Versioned storage saves the active exercise, selection, supports, notes, and confirmed rows together. Reload resumes sessions and practice. Failed writes roll back with a visible warning. Malformed data is preserved until explicit demo reset. Local fictional data only; no cloud sync or clinical storage. Physical-device and independent QA pending.
+
+## Empty profiles and practice reports
+
+New stores contain zero patient profiles. User-created fictional aliases are saved locally; legacy profiles referenced by existing records are retained as test aliases. Completed and partial free-play/family runs have a separate activity history with event-level detail and CSV/XLSX downloads. No free-play results are automatically treated as clinical sessions. Flashcards show viewed-card counts without scoring. Clinical gates remain closed.
