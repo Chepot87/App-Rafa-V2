@@ -20,3 +20,7 @@ Compact header: Chrome rendered checks at 320, 360, 390, 768 and 1280 CSS px in 
 ## F1.4 — Automatic selection events
 
 A single append-only demo event log captures each accepted selection with UUID, timestamp, sequence, exercise version/seed/options, locale, context, response/result and support/model exposure observed at capture. Clinical confirmation remains separate and links its selection IDs; no-response is explicit. Practice events do not count as confirmed clinical attempts. Model exposure blocks spontaneous classification as a provisional safety guard (taxonomy still pending clinical review). Events are written to local storage before applying a selection; failed writes prevent the selection and show an alert. Approved session CSV/XLSX exports include linked event detail; older sessions have no reconstructed events. Event log is append-only at application level, not tamper-proof or clinical storage. Active-session recovery, comprehensive save-error handling, abandoned-run status/retention, pre/post cue event history and server authorization are pending. No real data or deployment.
+
+## F1.5 - Local checkpoints
+
+Versioned storage saves the active exercise, selection, supports, notes, and confirmed rows together. Reload resumes sessions and practice. Failed writes roll back with a visible warning. Malformed data is preserved until explicit demo reset. Local fictional data only; no cloud sync or clinical storage. Physical-device and independent QA pending.
