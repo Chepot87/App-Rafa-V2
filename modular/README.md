@@ -10,3 +10,9 @@ Serve the repository with a local HTTP static server and open /modular/ (ES modu
 ES / EN / PT-BR UI dictionaries, global header selector, persistent locale, localized catalog labels, prompts, navigation, report labels and export headings. Existing notes stay in their original language. Draft translations are not clinically validated. The transitional view still uses legacy Spanish internal values and the event log does not yet capture response language; these are subsequent F1 tasks. Automated tests exercise real rendering functions with a mocked DOM; real browser/device verification remains pending.
 
 Run: node --test modular/tests/*.test.mjs
+
+## F1.3 — Shared activity runtime
+
+Both professional sessions and free/family practice now use core/activity-runtime.mjs for generation and evaluation; the same option-card component is shared. Current plugins: exclusion and vocabulary recognition. Stable category IDs, seeded shuffle, unique options, validation of responses and a recorded exercise seed/version in new professional rows. Existing practice feedback and manual clinical recording are unchanged; automatic touch events, active-session recovery, post-model classification and clinical foil rules remain pending. The current catalog is still only 18 draft items.
+
+Compact header: Chrome rendered checks at 320, 360, 390, 768 and 1280 CSS px in all three locales on landing and professional portal, 55 px mobile header / 44 px selector, no horizontal overflow or overlap in those checks. Child practice and professional session completed in headless Chrome. Physical-device checks and independent QA remain pending.
