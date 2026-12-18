@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'development/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,5 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/app.test.cjs tests/markup.test.cjs
-      - run: node scripts/content-inventory.cjs --check
+      - name: Run all legacy and modular tests
+        run: node --test tests/*.test.cjs modular/tests/*.test.mjs
+      - name: Verify content inventory
+        run: node scripts/content-inventory.cjs --check
