@@ -2,15 +2,15 @@
 (function(){
  const query=new URLSearchParams(location.search),fromShell={'es':'es','en':'en','pt-BR':'pt'}[query.get('lang')];
  const J=window.TalkPlayJournal, shellLocale=()=>currentLanguage==='pt'?'pt-BR':currentLanguage;
- let runs={};
+ let runs={};const patient=J.patients().some(p=>p.id===query.get('patient'))?query.get('patient'):null;
  const newRun=k=>runs[k]=crypto.randomUUID();
  const currentKind=()=>activeTab==='home'?'navigation':activeTab;
  const catOf=id=>categories.find(c=>c.items.some(i=>i.id===id));
  const categoryOf=items=>[...new Set(items.map(i=>catOf(i.id)?.name).filter(Boolean))].join(' | ');
- const log=(kind,row)=>J.append({activity:kind,run:runs[kind]||'',language:shellLocale(),...row});
+ const log=(kind,row)=>J.append({activity:kind,run:runs[kind]||'',language:shellLocale(),patient,context:'practice',...row});
  const start=(k,level='',category='')=>{newRun(k);log(k,{kind:'start',level,category})};
  const context=()=>{
-  let k=currentKind(),x={activity:k,run:runs[k]||'',language:shellLocale()};
+  let k=currentKind(),x={activity:k,run:runs[k]||'',language:shellLocale(),patient,context:'practice'};
   if(k==='flashcards'&&currentCat)Object.assign(x,{exercise:fcIndex+1,category:currentCat.name,stimulus:currentCat.items[fcIndex]?.word});
   if(k==='quiz'&&quizQuestions[quizIndex])Object.assign(x,{exercise:quizIndex+1,category:quizQuestions[quizIndex].mainCat});
   if(k==='match'&&matchQuestions[matchIndex])Object.assign(x,{exercise:matchIndex+1,stimulus:matchQuestions[matchIndex].item.word,category:matchQuestions[matchIndex].options.find(o=>o.id===matchQuestions[matchIndex].correctId)?.name});
@@ -19,18 +19,9 @@
   if(k==='actions')Object.assign(x,{exercise:actionState.index+1,level:actionState.level,stimulus:actionState.questions[actionState.index]?.[1]});
   return x;
  };
- const panel=document.createElement('div');panel.className='practice-export';panel.innerHTML='<button type="button" class="primary-btn" id="original-export"></button><small role="status"></small>';
- document.querySelector('.main-content').after(panel);
- const btn=panel.querySelector('button'),status=panel.querySelector('small');
- function refresh(){
-  const l=J.labels(shellLocale());btn.textContent=l[0];status.textContent=J.failed()?l[2]:l[1]+' ('+J.rows().length+')';
-  const result=document.querySelector('.screen.active .result-card:not([style*="display: none"]):not([style*="display:none"])');
-  const visibleResult=!!(result&&result.getClientRects().length);panel.hidden=visibleResult;if(visibleResult&&!result.querySelector('.result-export')){
-   const b=document.createElement('button');b.type='button';b.className='primary-btn result-export';b.textContent=l[0];b.addEventListener('click',()=>J.download(shellLocale()));result.insertBefore(b,result.querySelector('.result-actions')||null);
-  }
- }
- btn.addEventListener('click',()=>J.download(shellLocale()));
- function sync(){document.title='Talk and Play';const language=shellLocale();try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language);document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
+ const status=document.createElement('p');status.setAttribute('role','status');status.className='practice-export';document.querySelector('.main-content').after(status);
+ function refresh(){status.textContent=J.failed()?J.labels(shellLocale())[2]:'';status.hidden=!J.failed()}
+ function sync(){document.title='Talk and Play';const language=shellLocale();try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
  // Capture actual controls separately from assessed responses.
  document.addEventListener('click',e=>{
   const b=e.target.closest('button,a,summary');if(!b||b.disabled)return;
