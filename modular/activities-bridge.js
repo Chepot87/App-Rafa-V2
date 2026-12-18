@@ -21,7 +21,7 @@
  };
  const status=document.createElement('p');status.setAttribute('role','status');status.className='practice-export';document.querySelector('.main-content').after(status);
  function refresh(){status.textContent=J.failed()?J.labels(shellLocale())[2]:'';status.hidden=!J.failed()}
- function sync(){document.title='Talk and Play';const language=shellLocale();try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
+ function sync(){document.title='Talk and Play';const language=shellLocale();try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
  // Capture actual controls separately from assessed responses.
  document.addEventListener('click',e=>{
   const b=e.target.closest('button,a,summary');if(!b||b.disabled)return;
@@ -53,6 +53,12 @@
  nextDirectionQuestion=finishHook('directions',nextDirectionQuestion,()=>directionIndex,()=>directionsQuestions.length);
  nextExpressiveQuestion=finishHook('expressive',nextExpressiveQuestion,()=>expressiveIndex,()=>expressiveQuestions.length);
  nextAction=finishHook('actions',nextAction,()=>actionState.index,()=>actionState.questions.length);
+ // Visual assessment stimuli must not announce the target as a word.
+ const neutral=(es,en,pt)=>({es,en,'pt-BR':pt}[shellLocale()]);
+ function visualOnly(node,label){node.setAttribute('aria-label',label);node.querySelectorAll('img,svg,.direction-visual,.expressive-visual').forEach(el=>{el.setAttribute('aria-hidden','true');if(el.tagName==='IMG')el.alt=''})}
+ const rd=renderDirectionQuestion;renderDirectionQuestion=function(...args){rd(...args);document.querySelectorAll('#d-options button').forEach((b,i)=>visualOnly(b,neutral('Opcion visual ','Visual option ','Opcao visual ')+(i+1)))};
+ const re=renderExpressiveQuestion;renderExpressiveQuestion=function(...args){re(...args);if(expressiveLevel==='name')document.querySelectorAll('.expressive-visual-card').forEach((b,i)=>{b.setAttribute('role','img');visualOnly(b,neutral('Imagen para nombrar','Image to name','Imagem para nomear'))})};
+ const ra=renderActionQuestion;renderActionQuestion=function(...args){ra(...args);document.querySelectorAll('.action-scene').forEach(img=>{img.alt=neutral('Escena visual para describir','Visual scene to describe','Cena visual para descrever')})};
  const tab=showTab;showTab=function(...args){tab(...args);refresh()};
  const lang=setLanguage;setLanguage=function(...args){runs={};lang(...args);sync()};
  if(fromShell&&fromShell!==currentLanguage)setLanguage(fromShell);

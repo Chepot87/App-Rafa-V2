@@ -28,3 +28,6 @@ button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #a76
 .practice-export{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0}.practice-export[hidden]{display:none}.practice-export small{color:var(--muted);font-size:12px}
 
 .practice-export{position:sticky;bottom:0;z-index:6;background:#fffdf8f5;border:1px solid var(--line);border-radius:14px;margin:12px 0;padding:8px;justify-content:center}.practice-export .primary-btn{min-height:44px;padding:9px 16px}.result-export{display:block;margin:16px auto;width:100%;max-width:440px}
+
+button,a.portal-back,select{min-height:44px} summary:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid #87510c;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
