@@ -1,0 +1,49 @@
+﻿import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import vm from 'node:vm';
+import {items} from '../content/catalog.mjs';
+const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+function setup(){const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)},window={};const c=vm.createContext({window,localStorage:storage,sessionStorage:storage,crypto:{randomUUID},TextEncoder});vm.runInContext(read('../practice-journal.js'),c);vm.runInContext(read('../original-xlsx.js'),c);return {journal:window.TalkPlayJournal,xlsx:window.makeOriginalXlsx,storage};}
+function parseZip(bytes){
+ const dir=mkdtempSync(join(tmpdir(),'talk-play-xlsx-')),file=join(dir,'report.xlsx');writeFileSync(file,bytes);
+ try{
+  if(process.platform==='win32'){
+   const command="Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead($env:TP_TEST_XLSX); try { $out=@{}; foreach($e in $z.Entries){$r=[IO.StreamReader]::new($e.Open());try{$s=$r.ReadToEnd();$null=[xml]$s;$out[$e.FullName]=$s}finally{$r.Dispose()}}; $out | ConvertTo-Json -Compress } finally {$z.Dispose()}";
+   return JSON.parse(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{encoding:'utf8',env:{...process.env,TP_TEST_XLSX:file}}));
+  }
+  const code="import sys,zipfile,json,xml.etree.ElementTree as ET\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None\n parts={n:z.read(n).decode('utf-8') for n in z.namelist()}\n for value in parts.values(): ET.fromstring(value)\n print(json.dumps(parts))";
+  return JSON.parse(execFileSync('python3',['-c',code,file],{encoding:'utf8'}));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+}
+test('XLSX archive opens, XML parses, sheet names and detail controls are valid in three locales',()=>{
+ const {journal,xlsx}=setup();journal.append({activity:'match',kind:'answer',result:'correct',answer:'Dog'});
+ for(const locale of ['es','en','pt-BR']){
+  const book=journal.workbook(locale),parts=parseZip(xlsx(book));assert.equal(Object.keys(parts).length,7);
+  const names=Array.from(parts['xl/workbook.xml'].matchAll(/<sheet name="([^"]+)"/g),m=>m[1]);
+  assert.deepEqual(names,Object.keys(book));assert.ok(names.every(n=>n.length<=31&&!/[\\/:?*\[\]]/.test(n)));
+  const detail=parts['xl/worksheets/sheet2.xml'];assert.match(detail,/state="frozen"/);assert.match(detail,/autoFilter ref="A1:AA2"/);
+  assert.equal((detail.match(/<row r=/g)||[]).length,2);
+ }
+});
+test('formula-like text stays text in XLSX and is escaped in CSV',()=>{
+ const {journal,xlsx}=setup(),payloads=['=1+1','+1+1','-1+1','@SUM(1,2)','  =1+1','\t=1+1'];
+ for(const answer of payloads)journal.append({activity:'match',kind:'answer',result:'correct',answer});
+ const csv=journal.csv('en',null);for(const p of payloads)assert.ok(csv.includes('"\''+p+'"'),p);
+ const parts=parseZip(xlsx(journal.workbook('en'))),detail=parts['xl/worksheets/sheet2.xml'];assert.doesNotMatch(detail,/<f(?:\s|>)/);for(const p of payloads)assert.ok(detail.includes('<t xml:space="preserve">'+p+'</t>'),p);
+ assert.match(detail,/t="inlineStr"/);
+});
+test('oversized observations are truncated with explicit workbook warning',()=>{
+ const {journal}=setup();journal.append({activity:'match',kind:'answer',observation:'x'.repeat(33000)});const book=Object.values(journal.workbook());assert.equal(book[0][5][1],'YES');assert.equal(book[1][1][25].length,32767);
+});
+test('speakWord uses real catalog and correct locale, cancels previous speech, handles missing API',()=>{
+ const html=read('../index.html'),source=html.match(/const speakWord=id=>\{.*?\};const hearLabel/s)?.[0].replace(/const hearLabel$/,'');assert.ok(source);
+ const item=items[0];let calls=[],c=vm.createContext({catalogItems:items,locale:'es',speechSynthesis:{cancel:()=>calls.push('cancel'),speak:u=>calls.push(u)},SpeechSynthesisUtterance:class{constructor(text){this.text=text}}});
+ vm.runInContext(source,c);
+ for(const [locale,lang] of [['es','es-US'],['en','en-US'],['pt-BR','pt-BR']]){c.locale=locale;assert.equal(vm.runInContext('speakWord('+JSON.stringify(item.id)+')',c),true);assert.equal(calls.at(-2),'cancel');assert.equal(calls.at(-1).text,item.labels[locale]);assert.equal(calls.at(-1).lang,lang);}
+ assert.equal(vm.runInContext("speakWord('unknown')",c),false);c.speechSynthesis=undefined;assert.equal(vm.runInContext('speakWord('+JSON.stringify(item.id)+')',c),false);
+});
