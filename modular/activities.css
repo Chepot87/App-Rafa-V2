@@ -24,3 +24,5 @@ body{background:var(--bg);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFo
 button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #a76a21;outline-offset:3px}
 .tp-footer{text-align:center;color:var(--muted);font-size:12px;margin:25px 0}
 @media(max-width:600px){.tp-head{gap:4px}.locale-control{max-width:48%}.locale-control small{display:none}.main-content{padding:12px}.main-nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav-btn{flex-direction:column;min-width:0;font-size:.75rem;padding:6px 2px}.cat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.cat-card{padding:14px 6px}.score-box{min-width:0;flex:1;padding:10px 5px}.score-row{gap:6px}.score-label{font-size:.7rem}.direction-options{grid-template-columns:repeat(2,minmax(0,1fr))}.tp-brand{font-size:15px}}
+
+.practice-export{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0}.practice-export[hidden]{display:none}.practice-export small{color:var(--muted);font-size:12px}
