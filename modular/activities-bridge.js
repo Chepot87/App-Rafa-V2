@@ -1,73 +1,71 @@
-// Use the original activity engine unchanged; synchronize the preview shell language.
+// Integrate the unchanged original activity engine with a unified anonymous practice journal.
 (function(){
- const query=new URLSearchParams(location.search);
- const requested=query.get('lang');
- const fromShell={'es':'es','en':'en','pt-BR':'pt'}[requested];
- const shellLocale=()=>currentLanguage==='pt'?'pt-BR':currentLanguage;
- function sync(){
-  document.title='Talk and Play';
-  const language=shellLocale();
-  try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}
-  const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar às atividades'}[language];
-  const url='modular/index.html?portal=child&lang='+encodeURIComponent(language);
-  document.getElementById('portal-back').textContent=label;
-  document.getElementById('portal-back').href=url;
-  document.getElementById('portal-home').href=url;
- }
-
-// Anonymous practice events, isolated from clinical records.
- const historyKey='talk-play-original-practice-v1';
- let history=[],storageOk=true;
- try{const raw=localStorage.getItem(historyKey);history=raw?JSON.parse(raw):[];if(!Array.isArray(history))throw Error('Invalid history')}catch{history=[];storageOk=false}
+ const query=new URLSearchParams(location.search),fromShell={'es':'es','en':'en','pt-BR':'pt'}[query.get('lang')];
+ const J=window.TalkPlayJournal, shellLocale=()=>currentLanguage==='pt'?'pt-BR':currentLanguage;
  let runs={};
- const now=()=>new Date().toISOString();
- const newRun=kind=>runs[kind]={id:crypto.randomUUID(),kind,started:now()};
- const saveEvent=(kind,row)=>{
-  const run=runs[kind]||newRun(kind);
-  history.push({run:run.id,activity:kind,started:run.started,date:now(),language:shellLocale(),...row});
-  if(storageOk)try{localStorage.setItem(historyKey,JSON.stringify(history))}catch{storageOk=false}
-  refreshExport();
+ const newRun=k=>runs[k]=crypto.randomUUID();
+ const currentKind=()=>activeTab==='home'?'navigation':activeTab;
+ const catOf=id=>categories.find(c=>c.items.some(i=>i.id===id));
+ const categoryOf=items=>[...new Set(items.map(i=>catOf(i.id)?.name).filter(Boolean))].join(' | ');
+ const log=(kind,row)=>J.append({activity:kind,run:runs[kind]||'',language:shellLocale(),...row});
+ const start=(k,level='',category='')=>{newRun(k);log(k,{kind:'start',level,category})};
+ const context=()=>{
+  let k=currentKind(),x={activity:k,run:runs[k]||'',language:shellLocale()};
+  if(k==='flashcards'&&currentCat)Object.assign(x,{exercise:fcIndex+1,category:currentCat.name,stimulus:currentCat.items[fcIndex]?.word});
+  if(k==='quiz'&&quizQuestions[quizIndex])Object.assign(x,{exercise:quizIndex+1,category:quizQuestions[quizIndex].mainCat});
+  if(k==='match'&&matchQuestions[matchIndex])Object.assign(x,{exercise:matchIndex+1,stimulus:matchQuestions[matchIndex].item.word,category:matchQuestions[matchIndex].options.find(o=>o.id===matchQuestions[matchIndex].correctId)?.name});
+  if(k==='directions')Object.assign(x,{exercise:directionIndex+1,step:directionStepIndex+1,level:directionsLevel});
+  if(k==='expressive')Object.assign(x,{exercise:expressiveIndex+1,level:expressiveLevel});
+  if(k==='actions')Object.assign(x,{exercise:actionState.index+1,level:actionState.level,stimulus:actionState.questions[actionState.index]?.[1]});
+  return x;
  };
- const labels={
-  es:['Exportar Excel','Registro guardado en este dispositivo.','No se pudo guardar. Descarga Excel antes de salir.','Datos ficticios de pr\u00e1ctica','Ejercicio','Fecha','Idioma','Actividad','Respuesta','Esperada','Resultado','Aciertos','Errores','Correcto','Incorrecto','Quiz','Empareja','Resumen','Respuestas'],
-  en:['Export Excel','Saved on this device.','Could not save. Download Excel before leaving.','Fictional practice data','Exercise','Date','Language','Activity','Answer','Expected','Result','Correct','Incorrect','Correct','Incorrect','Quiz','Match','Summary','Responses'],
-  'pt-BR':['Exportar Excel','Registro salvo neste dispositivo.','N\u00e3o foi poss\u00edvel salvar. Baixe o Excel antes de sair.','Dados fict\u00edcios de pr\u00e1tica','Exerc\u00edcio','Data','Idioma','Atividade','Resposta','Esperada','Resultado','Acertos','Erros','Correto','Incorreto','Quiz','Associe','Resumo','Respostas']
- };
- const exportPanel=document.createElement('div');exportPanel.className='practice-export';exportPanel.hidden=true;exportPanel.innerHTML='<button type="button" class="secondary-btn" id="original-export"></button><small role="status" id="original-save-status"></small>';
- document.querySelector('.main-content').after(exportPanel);
- const exportBtn=exportPanel.querySelector('button'),exportStatus=exportPanel.querySelector('small');
- function refreshExport(){
-  const l=labels[shellLocale()],run=runs[activeTab],rows=history.filter(r=>r.run===run?.id);
-  exportPanel.hidden=!rows.length;exportBtn.textContent=l[0];exportStatus.textContent=rows.length?(storageOk?l[1]:l[2]):'';
+ const panel=document.createElement('div');panel.className='practice-export';panel.innerHTML='<button type="button" class="primary-btn" id="original-export"></button><small role="status"></small>';
+ document.querySelector('.main-content').after(panel);
+ const btn=panel.querySelector('button'),status=panel.querySelector('small');
+ function refresh(){
+  const l=J.labels(shellLocale());btn.textContent=l[0];status.textContent=J.failed()?l[2]:l[1]+' ('+J.rows().length+')';
+  const result=document.querySelector('.screen.active .result-card:not([style*="display: none"]):not([style*="display:none"])');
+  const visibleResult=!!(result&&result.getClientRects().length);panel.hidden=visibleResult;if(visibleResult&&!result.querySelector('.result-export')){
+   const b=document.createElement('button');b.type='button';b.className='primary-btn result-export';b.textContent=l[0];b.addEventListener('click',()=>J.download(shellLocale()));result.insertBefore(b,result.querySelector('.result-actions')||null);
+  }
  }
- exportBtn.addEventListener('click',()=>{
-  const l=labels[shellLocale()],run=runs[activeTab],rows=history.filter(r=>r.run===run?.id);
-  if(!rows.length)return;
-  const detail=[[l[4],l[5],l[6],l[7],l[8],l[9],l[10],'answer_id','expected_id','run_id'],...rows.map(r=>[r.exercise,r.date,r.language,r.activity==='quiz'?l[15]:l[16],r.answer,r.expected,r.correct?l[13]:l[14],r.answerId,r.expectedId,r.run])];
-  const summary=[[l[3]],[l[7],run.kind==='quiz'?l[15]:l[16]],[l[11],rows.filter(r=>r.correct).length],[l[12],rows.filter(r=>!r.correct).length]];
-  const bytes=window.makeOriginalXlsx({[l[17]]:summary,[l[18]]:detail});
-  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-  const a=document.createElement('a');a.href=url;a.download='Talk-and-Play-'+run.kind+'-'+run.id+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
- });
- const originalBuildQuiz=buildQuiz;buildQuiz=function(){newRun('quiz');originalBuildQuiz();refreshExport()};
- const originalBuildMatch=buildMatch;buildMatch=function(){newRun('match');originalBuildMatch();refreshExport()};
- const originalQuizAnswer=selectAnswer;selectAnswer=function(index){
-  const q=quizQuestions[quizIndex];if(!q||quizAnswered||!Number.isInteger(index)||!q.options[index])return;
-  const selected=q.options[index],expected=q.options[q.correctIndex];
-  originalQuizAnswer(index);if(quizAnswered)saveEvent('quiz',{exercise:quizIndex+1,answer:selected.word,expected:expected.word,answerId:selected.id,expectedId:expected.id,correct:index===q.correctIndex});
- };
- const originalMatchAnswer=selectMatchAnswer;selectMatchAnswer=function(id){
-  const q=matchQuestions[matchIndex],selected=q?.options.find(o=>o.id===id);if(!q||matchAnswered||!selected)return;
-  const expected=q.options.find(o=>o.id===q.correctId);
-  originalMatchAnswer(id);if(matchAnswered)saveEvent('match',{exercise:matchIndex+1,answer:selected.name,expected:expected.name,answerId:id,expectedId:q.correctId,correct:id===q.correctId});
- };
- const originalShowTab=showTab;showTab=function(...args){originalShowTab(...args);refreshExport()};
- const originalSetLanguage=setLanguage;setLanguage=function(...args){runs={};originalSetLanguage(...args);refreshExport()};
-
+ btn.addEventListener('click',()=>J.download(shellLocale()));
+ function sync(){document.title='Talk and Play';const language=shellLocale();try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language);document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
+ // Capture actual controls separately from assessed responses.
+ document.addEventListener('click',e=>{
+  const b=e.target.closest('button,a,summary');if(!b||b.disabled)return;
+  const ctx=context(),before=actionState?.support,choice=b.closest('#action-support .action-choice');
+  J.append({...ctx,kind:'control',control:b.id||b.getAttribute('onclick')||b.className||b.tagName,answer:(b.getAttribute('aria-label')||b.textContent||'').trim().slice(0,180)});
+  queueMicrotask(()=>{if(ctx.activity==='actions'&&actionState.support>before)J.append({...ctx,kind:'support',support:actionState.support===2?'model':'cue'});if(choice&&b.getAttribute('aria-pressed')==='true')J.append({...ctx,kind:'assisted-choice',answer:b.textContent.trim(),support:'cue'});refresh()});
+ },true);
+ document.addEventListener('change',e=>{if(e.target.matches('select'))J.append({...context(),kind:'setting',control:e.target.id,answer:e.target.value});queueMicrotask(refresh)},true);
+ const open=openFlashcards;openFlashcards=function(id){const c=categories.find(c=>c.id===id);if(c)start('flashcards','',c.name);open(id)};
+ const def=openDefaultFlashcards;openDefaultFlashcards=function(){if(!runs.flashcards)start('flashcards','',currentCat?.name||categories[0].name);def()};
+ const rf=renderFlashcard;renderFlashcard=function(){rf();const i=currentCat?.items[fcIndex];if(i)log('flashcards',{kind:'view',exercise:fcIndex+1,category:currentCat.name,stimulus:i.word,answerId:i.id})};
+ const prev=fcPrev;fcPrev=function(){prev();refresh()};
+ const next=fcNext;fcNext=function(){if(currentCat&&fcIndex===currentCat.items.length-1)log('flashcards',{kind:'complete',exercise:fcIndex+1,category:currentCat.name});next();refresh()};
+ const bq=buildQuiz;buildQuiz=function(){start('quiz');bq()};
+ const bm=buildMatch;buildMatch=function(){start('match');bm()};
+ const qa=selectAnswer;selectAnswer=function(index){const q=quizQuestions[quizIndex];if(!q||quizAnswered||!Number.isInteger(index)||!q.options[index])return;const i=q.options[index],v=q.options[q.correctIndex];qa(index);if(quizAnswered)log('quiz',{kind:'answer',exercise:quizIndex+1,category:q.mainCat,answer:i.word,expected:v.word,answerId:i.id,expectedId:v.id,result:index===q.correctIndex?'correct':'incorrect',options:q.options.map(x=>x.word).join(' | ')})};
+ const ma=selectMatchAnswer;selectMatchAnswer=function(id){const q=matchQuestions[matchIndex],i=q?.options.find(o=>o.id===id);if(!q||matchAnswered||!i)return;const v=q.options.find(o=>o.id===q.correctId);ma(id);if(matchAnswered)log('match',{kind:'answer',exercise:matchIndex+1,category:v.name,stimulus:q.item.word,answer:i.name,expected:v.name,answerId:id,expectedId:q.correctId,result:id===q.correctId?'correct':'incorrect',options:q.options.map(o=>o.name).join(' | ')})};
+ const sd=startDirections;startDirections=function(level){start('directions',level);sd(level)};
+ const da=selectDirectionItem;selectDirectionItem=function(index){const q=directionsQuestions[directionIndex],i=q?.options[index],v=q?.sequence[directionStepIndex];if(activeTab!=='directions'||directionAnswered||!i||!v||!Number.isInteger(index))return;const step=directionStepIndex+1;da(index);log('directions',{kind:'answer',exercise:directionIndex+1,step,level:directionsLevel,category:categoryOf(q.sequence),stimulus:directionInstruction(q.sequence),answer:i.word,expected:v.word,answerId:i.id,expectedId:v.id,result:i.id===v.id?'correct':'incorrect',support:directionHadSupport?'retry':'',options:q.options.map(o=>o.word).join(' | ')});if(directionAnswered)log('directions',{kind:'exercise-complete',exercise:directionIndex+1,level:directionsLevel,result:directionHadSupport?'with-support':'first-try'})};
+ const se=startExpressive;startExpressive=function(level){start('expressive',level);se(level)};
+ function expressiveContext(){const q=expressiveQuestions[expressiveIndex];const items=q?.items||[q?.item].filter(Boolean);return {exercise:expressiveIndex+1,level:expressiveLevel,category:categoryOf(items),stimulus:items.map(i=>i.word).join(' | '),expectedId:items.map(i=>i.id).join(' | ')}}
+ const sh=showExpressiveSupport;showExpressiveSupport=function(){if(!expressiveQuestions[expressiveIndex]||expressiveAnswered||expressiveSupportShown)return;sh();log('expressive',{...expressiveContext(),kind:'support',support:'model-or-cue'})};
+ const eo=recordExpressiveOutcome;recordExpressiveOutcome=function(outcome){if(activeTab!=='expressive'||expressiveAnswered||!expressiveQuestions[expressiveIndex]||!['independent','cue','model','practice'].includes(outcome))return;const c=expressiveContext(),actual=expressiveSupportShown&&outcome==='independent'?'cue':outcome;eo(outcome);if(expressiveAnswered)log('expressive',{...c,kind:'adult-outcome',answer:outcome,result:actual,support:expressiveSupportShown?'shown':'none'})};
+ const sa=startActions;startActions=function(level){start('actions',level,actionState.scene);sa(level)};
+ const ao=recordActionOutcome;recordActionOutcome=function(outcome){const s=actionState,q=s.questions[s.index];if(activeTab!=='actions'||s.answered||!q||![0,1,2,3].includes(outcome))return;const modes=['independent','cue','model','practice'],actual=outcome===3?3:Math.max(outcome,s.support);ao(outcome);if(s.answered)log('actions',{kind:'adult-outcome',exercise:s.index+1,level:s.level,category:s.scene,stimulus:q[1],expectedId:q[0],answer:modes[outcome],result:modes[actual],support:['none','cue','model'][s.support]})};
+ function finishHook(k,fn,getIndex,getTotal){return function(){const n=getIndex(),total=getTotal();fn();if(n<total&&getIndex()===total)log(k,{kind:'complete',exercise:total});refresh()}}
+ nextQuestion=finishHook('quiz',nextQuestion,()=>quizIndex,()=>quizQuestions.length);
+ nextMatchQuestion=finishHook('match',nextMatchQuestion,()=>matchIndex,()=>matchQuestions.length);
+ nextDirectionQuestion=finishHook('directions',nextDirectionQuestion,()=>directionIndex,()=>directionsQuestions.length);
+ nextExpressiveQuestion=finishHook('expressive',nextExpressiveQuestion,()=>expressiveIndex,()=>expressiveQuestions.length);
+ nextAction=finishHook('actions',nextAction,()=>actionState.index,()=>actionState.questions.length);
+ const tab=showTab;showTab=function(...args){tab(...args);refresh()};
+ const lang=setLanguage;setLanguage=function(...args){runs={};lang(...args);sync()};
  if(fromShell&&fromShell!==currentLanguage)setLanguage(fromShell);
- const activity=query.get('activity');
- if(['quiz','match','directions','expressive','actions'].includes(activity))showTab(activity);
- else showTab('home',false);
- sync();
+ const activity=query.get('activity');if(['quiz','match','directions','expressive','actions'].includes(activity))showTab(activity);else showTab('home',false);
+ log('navigation',{kind:'open',control:'activity-page',answer:activity||'home'});sync();
  document.getElementById('language-select').addEventListener('change',sync);
 })();
