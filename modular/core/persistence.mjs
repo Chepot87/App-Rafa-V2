@@ -1,5 +1,5 @@
 import {items,categories} from '../content/catalog.mjs';
-export const STORE_KEY='talk-play-modular-preview-v1';
+export const STORE_KEY='talk-play-modular-preview-v2-full-catalog';
 export const SCHEMA_VERSION=3;
 export const emptyStore=()=>({sessions:[],assignments:[],goals:{},notes:{},events:[],patients:[],practiceRuns:[]});
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
