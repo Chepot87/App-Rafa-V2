@@ -1,7 +1,7 @@
 ﻿import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {randomUUID} from 'node:crypto';
 const source=readFileSync(new URL('../practice-journal.js',import.meta.url),'utf8');
 const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
-function load(localStorage=storage(),sessionStorage=storage()){const window={};vm.runInNewContext(source,{window,localStorage,sessionStorage,crypto:{randomUUID}});return window.TalkPlayJournal}
+function load(localStorage=storage(),sessionStorage=storage(),listeners={}){const window={addEventListener:(type,fn)=>listeners[type]=fn};vm.runInNewContext(source,{window,localStorage,sessionStorage,crypto:{randomUUID}});return window.TalkPlayJournal}
 const mod='talk-play-modular-preview-v2-full-catalog';
 test('journal accumulates across pages, three sheets, controls excluded from metrics',()=>{const local=storage(),session=storage();let j=load(local,session);j.append({activity:'quiz',kind:'answer',result:'incorrect',run:'q',answer:'dog',expected:'cat'});j.append({activity:'quiz',kind:'control',control:'next'});let k=load(local,session);k.append({activity:'expressive',kind:'adult-outcome',result:'cue',run:'e'});assert.equal(k.session,j.session);assert.equal(k.rows().length,3);for(const lang of ['es','en','pt-BR']){const s=Object.values(k.workbook(lang));assert.equal(s.length,3);assert.equal(s[1].length,4);assert.equal(s[0].slice(7).reduce((n,r)=>n+r[2],0),1);assert.ok(s[1].every(r=>r.length===28));}});
 test('legacy rows preserved and no duplicate event from extra practice',()=>{const local=storage();local.setItem('talk-play-original-practice-v1',JSON.stringify([{run:'r',activity:'quiz',correct:false,date:'2026-12-18'}]));local.setItem(mod,JSON.stringify({events:[{id:'e',context:'free-play',activityId:'vocab',result:'Correcto',response:'dog',target:'dog'}]}));const j=load(local);assert.equal(j.rows().length,2);assert.equal(j.rows().filter(r=>r.kind==='answer').length,2);});
@@ -11,3 +11,25 @@ test('patient isolation, approval, clinical and practice totals separate, CSV sa
 test('reset clears journal and legacy and corrupted store warns',()=>{const local=storage();local.setItem('talk-play-unified-practice-v1','broken');const j=load(local);j.rows();assert.equal(j.failed(),true);j.reset();assert.equal(j.failed(),false);assert.equal(j.rows().length,0)});
 test('same ID across sources and patients is preserved, orphan is exportable',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Correcto'}]},{id:'s2',patient:'P002',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Incorrecto'}]}]}));const j=load(local);j.append({id:'collision',patient:'P001',activity:'match',kind:'answer',result:'correct'});j.append({id:'collision',patient:'orphan',activity:'match',kind:'answer'});assert.equal(j.rows().length,4);assert.equal(Object.values(j.workbook('es','P001'))[1].length,3);assert.equal(Object.values(j.workbook('es','P002'))[1].length,2);assert.ok(j.exportProfiles().find(p=>p.id==='orphan').orphan);assert.equal(Object.values(j.workbook('es','orphan'))[0][1][3],'QUARANTINE')});
 test('session export excludes other sessions and practice; unknown is not no-response',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'r1',activity:'vocab',result:'unexpected'}]},{id:'s2',patient:'P001',approved:true,rows:[{attemptId:'r2',activity:'vocab',result:'Correcto'}]}]}));const j=load(local);j.append({patient:'P001',activity:'match',kind:'answer',result:'correct'});const w=Object.values(j.workbook('en','P001','s1'));assert.equal(w[1].length,2);assert.equal(w[1][1][16],'unknown');assert.equal(w[0][7][5],0);assert.equal(w[0][7][6],'');assert.equal(w[0][7][9],1)});
+test('quota recovery survives reload in same tab and clears own warning on retry',()=>{
+ const local=storage(),session=storage(),set=local.setItem;let blocked=true;local.setItem=(k,v)=>{if(blocked&&k==='talk-play-unified-practice-v1')throw Error('quota');set(k,v)};
+ const first=load(local,session);first.append({activity:'match',kind:'answer',answer:'pending'});assert.equal(first.failed(),true);assert.equal(first.rows().length,1);
+ const next=load(local,session);assert.equal(next.rows().length,1);assert.equal(next.failed(),true);
+ blocked=false;assert.equal(next.flush(),true);assert.equal(next.failed(),false);assert.equal(load(local,session).rows().length,1);assert.equal(load(local,session).failed(),false);
+});
+test('ordinary storage notification is not a failure; corrupt source warning clears after valid repair',()=>{
+ const local=storage(),events={},j=load(local,storage(),events),key='talk-play-unified-practice-v1';local.setItem(key,'[]');events.storage({key});assert.equal(j.failed(),false);
+ local.setItem(key,'broken');events.storage({key});assert.equal(j.failed(),true);local.setItem(key,'[]');events.storage({key});assert.equal(j.failed(),false);
+});
+test('both storage writes fail: pending remains exportable and navigation guard is requested',()=>{
+ const local={getItem:()=>null,setItem(){throw Error('quota')}},session={getItem:()=>null,setItem(){throw Error('quota')}},events={},j=load(local,session,events);j.append({kind:'answer',activity:'quiz',answer:'unsaved'});assert.equal(j.rows().length,1);assert.equal(j.failed(),true);assert.ok(j.csv('en').includes('unsaved'));
+ let prevented=false;events.beforeunload({preventDefault(){prevented=true}});assert.equal(prevented,true);
+});
+test('reset failure is surfaced and retains warning',()=>{
+ const local=storage(),j=load(local);j.append({kind:'answer',activity:'match'});local.removeItem=()=>{throw Error('blocked')};assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);
+});
+test('CSV includes export metadata even with no approved rows; summary truncation is explicit',()=>{
+ const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'z'.repeat(33000)}],sessions:[{id:'s1',patient:'P001',approved:false,rows:[{attemptId:'r1',activity:'vocab',result:'Correcto'}]}]}));
+ const j=load(local),book=Object.values(j.workbook('en','P001'));assert.equal(book[0][1][1].length,32767);assert.equal(book[0][5][1],'YES');
+ const csv=j.csv('en','P001');assert.ok(csv.includes('"Incomplete storage"'));assert.ok(csv.includes('"Truncated cells"'));assert.ok(csv.includes('"Unapproved session attempts excluded"'));assert.ok(csv.includes('"export-metadata"'));assert.ok(csv.includes('"NO","1","YES","history","P001"'));
+});
