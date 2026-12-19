@@ -1,0 +1,11 @@
+# Batch 16 ? Accessibility, preview security and export relevance
+
+Parent: e843787c9735c2035c892fe96049cca762169435.
+
+- Improve brand text and focus contrast, visible input/control borders and active navigation. Add localized keyboard skip links and focusable main landmarks to both modular and original activity shells without changing original activity markup or assessment stimuli.
+- Pin CI actions to full upstream commit SHAs; disable persisted checkout credentials; run tests on pull requests targeting development as well as main. Regression floor raised from 65 to 91.
+- Preview builder adds CSP, no-referrer, DENY framing and permissions restrictions. CSP intentionally retains inline scripts/styles for the existing legacy architecture; it is defense in depth, not a complete XSS mitigation. Local browser suite exercises the policy and detects CSP violations.
+- User clarified export scope: meaningful interaction data, clinical observations and notes accumulate per selected fictional patient. Passive flashcard views and UI-only control/open/setting entries are excluded from normal XLSX/CSV unless they carry an observation, result or substantive support. Original local audit records remain intact. No artificial library records or redundant library export buttons. Central cumulative export remains in History and patient detail; session-scoped exports retain approval checks. Unassigned activity remains separate.
+- Branch protection was checked: main and development/functionality-first both reported protected=false, protection endpoint 404. The authorized configuration route was blocked, so no changes to protection were made. Owner must configure branch rules and required check via GitHub Settings; do not mark enforcement verified until readback and an appropriate non-destructive test. Do not open gates.
+- Physical Android/iOS and real spoken screen-reader tests remain pending. Automated Edge/keyboard and accessibility tree checks are not WCAG certification. No clinical scoring changes, backend, authentication, real data, or main merge. Existing live Batch 15 preview stays unchanged until a verified deployment.
+- Footer credit requested by Chepo for creator and Web Development by Norvak Web, exact creator attribution/spelling pending confirmation.

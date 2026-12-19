@@ -164,7 +164,7 @@
  function workbook(locale='es',patient=null,sessionId=null){
   const l=copy[locale]||copy.es,n=names[locale]||names.es,cl=categoryLabels[locale]||categoryLabels.es;
   const profile=exportProfiles().find(p=>p.id===patient);if(patient&&!profile)throw Error('Unknown demo patient');
-  const all=rows().filter(e=>(e.patient||null)===patient&&(!sessionId||(e.context==='session'&&e.session===sessionId))),r=all.filter(e=>e.context!=='session'||e.approved),excluded=all.filter(e=>e.context==='session'&&!e.approved&&e.kind==='answer').length;
+  const all=rows().filter(e=>(e.patient||null)===patient&&(!sessionId||(e.context==='session'&&e.session===sessionId))),r=all.filter(e=>(e.context!=='session'||e.approved)&&(!['control','setting','open','view'].includes(e.kind)||!!(e.observation?.trim?.()||e.result||e.support&&e.support!=='none'))),excluded=all.filter(e=>e.context==='session'&&!e.approved&&e.kind==='answer').length;
   let truncated=false;const cell=v=>{if(typeof v==='number')return v;let x=String(v??'');if(x.length>32767){truncated=true;x=x.slice(0,32767)}return x};
   const lang=locale==='en'?1:locale==='pt-BR'?2:0,L=(es,en,pt)=>[es,en,pt][lang];
   const groupLabel=id=>categoryCatalog.find(c=>c.id===id)?.labels[locale]||categoryCatalog.find(c=>c.id===id)?.labels.es||(id==='intruder'?L('Intruso (exclusion)','Odd item (exclusion)','Intruso (exclusao)'):id.startsWith('scene:')?id.slice(6):id==='mixed'?cl[0]:cl[1]);

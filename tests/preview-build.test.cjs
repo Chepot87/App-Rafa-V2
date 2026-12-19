@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {build,ASSETS,sha256}=require('../scripts/build-preview.cjs');
+const {build,ASSETS,sha256,SECURITY_HEADERS}=require('../scripts/build-preview.cjs');
 test('preview is commit-pinned, allowlisted and byte-verifiable',async()=>{
   const {worker,manifest}=build();
   assert.match(manifest.commit,/^[0-9a-f]{40}$/);
@@ -18,6 +18,7 @@ test('preview is commit-pinned, allowlisted and byte-verifiable',async()=>{
     assert.equal(r.headers.get('x-talk-play-commit'),manifest.commit,p);
     assert.equal(r.headers.get('cache-control'),'no-store',p);
     assert.match(r.headers.get('x-robots-tag'),/noindex/,p);
+    for(const [name,value] of Object.entries(SECURITY_HEADERS))assert.equal(r.headers.get(name),value,p);
     const bytes=Buffer.from(await r.arrayBuffer());
     assert.equal(bytes.length,meta.bytes,p);
     assert.equal(sha256(bytes),meta.sha256,p);
