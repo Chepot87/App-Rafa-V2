@@ -3,14 +3,14 @@ export const EVENT_VERSION=1;
 export const newId=()=>globalThis.crypto.randomUUID();
 const contexts=['session','home-practice','free-play'];
 const aidCodes={'Auditiva':'auditory','Visual':'visual','Táctil':'tactile','Gesto':'gesture'};
-export function selectionEvent({context,runId,attemptId,exercise,response,locale,offered=[],used=[],modelExposed=false,id=newId(),timestamp=new Date().toISOString()}){
+export function selectionEvent({context,runId,attemptId,exercise,response,locale,patient,offered=[],used=[],modelExposed=false,id=newId(),timestamp=new Date().toISOString()}){
  if(!contexts.includes(context)||!runId||!attemptId||!['es','en','pt-BR'].includes(locale)||!id||!Number.isFinite(Date.parse(timestamp)))throw Error('Invalid event identity');
  const result=evaluate(exercise,response);
- return Object.freeze({id,version:EVENT_VERSION,kind:response==='Sin respuesta'?'no-response':'selection',context,runId,attemptId,timestamp,locale,exercise:exercise.n,activityId:exercise.activityId,activityVersion:exercise.version,categoryId:exercise.categoryId,seed:exercise.seed,options:Object.freeze([...exercise.options]),target:exercise.target,stimulus:exercise.stimulus??null,response,result,offered:Object.freeze(offered.map(v=>aidCodes[v]).filter(Boolean)),used:Object.freeze(used.map(v=>aidCodes[v]).filter(Boolean)),modelExposed:Boolean(modelExposed)});
+ return Object.freeze({id,version:EVENT_VERSION,kind:response==='Sin respuesta'?'no-response':'selection',context,runId,attemptId,...(patient===undefined?{}:{patient}),timestamp,locale,exercise:exercise.n,activityId:exercise.activityId,activityVersion:exercise.version,categoryId:exercise.categoryId,seed:exercise.seed,options:Object.freeze([...exercise.options]),target:exercise.target,stimulus:exercise.stimulus??null,response,result,offered:Object.freeze(offered.map(v=>aidCodes[v]).filter(Boolean)),used:Object.freeze(used.map(v=>aidCodes[v]).filter(Boolean)),modelExposed:Boolean(modelExposed)});
 }
 export function appendEvent(events,event){
- if(events.some(e=>e.id===event.id))return events;
- return [...events,Object.freeze({...event,sequence:events.length+1})];
+ const previous=events.find(e=>e.id===event.id);if(previous){const {sequence,...original}=previous;const canonical=v=>JSON.stringify(v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);if(canonical(original)!==canonical(event))throw Error('Conflicting event identity');return events}
+ return [...events,Object.freeze({...event,sequence:events.reduce((max,e)=>Math.max(max,e.sequence||0),0)+1})];
 }
 export function eventsForAttempt(events,runId,attemptId){return events.filter(e=>e.runId===runId&&e.attemptId===attemptId)}
 export function eventsForRun(events,runId){return events.filter(e=>e.runId===runId)}

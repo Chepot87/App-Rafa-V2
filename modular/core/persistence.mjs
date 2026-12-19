@@ -30,15 +30,31 @@ export function validateResume(r){
  }else throw Error('Empty checkpoint');
  return r;
 }
+// IDs are unique within their namespace; attempts are scoped to a run.
+function validateIdentity(store,resume){
+ const profiles=new Set(store.patients.map(p=>p.id)),owners=new Map();
+ if([...Object.keys(store.goals),...Object.keys(store.notes)].some(p=>!profiles.has(p)))throw Error('Invalid profile context identity');
+ const add=(run,patient,context,attempts=null)=>{if(owners.has(run))throw Error('Duplicate run identity');owners.set(run,{patient:patient??null,context,attempts})};
+ const attemptsFor=rows=>{const ids=rows.map(r=>r.attemptId).filter(v=>v!==undefined);if(ids.some(v=>!id(v))||new Set(ids).size!==ids.length)throw Error('Duplicate or invalid attempt identity');return new Set(ids)};
+ for(const s of store.sessions)add(s.id,s.patient,'session',attemptsFor(s.rows));
+ for(const r of store.practiceRuns)add(r.id,r.patient,r.context||'practice');
+ if(resume?.active){const a=resume.active;if(a.patient!==resume.patient||!profiles.has(a.patient))throw Error('Invalid active patient identity');const attempts=attemptsFor(a.rows);if(attempts.has(resume.attempt.id))throw Error('Duplicate active attempt');attempts.add(resume.attempt.id);add(a.runId,a.patient,'session',attempts)}
+ if(resume?.homeTask){const t=resume.homeTask,patient=t.patient??null,context=t.assignment?'home-practice':'free-play';if(patient!==null&&!profiles.has(patient))throw Error('Invalid practice patient identity');if(t.assignment&&!store.assignments.some(a=>a.id===t.assignment&&a.patient===patient))throw Error('Invalid practice assignment identity');const existing=owners.get(t.runId);if(existing){if(existing.context==='session'||existing.patient!==patient||!['practice',context].includes(existing.context))throw Error('Duplicate run identity')}else add(t.runId,patient,context)}
+ const unique=(arr,label)=>{const ids=arr.map(x=>x.id);if(new Set(ids).size!==ids.length)throw Error('Duplicate '+label+' identity')};
+ unique(store.assignments,'assignment');unique(store.events,'event');
+ for(const a of store.assignments){const session=store.sessions.find(s=>s.id===a.session);if(!session||session.patient!==a.patient)throw Error('Invalid assignment session identity')}
+ for(const e of store.events){const owner=owners.get(e.runId);if(!owner)throw Error('Orphan event run');if(owner.context==='session'?e.context!=='session'||!owner.attempts.has(e.attemptId):!['home-practice','free-play'].includes(e.context)||owner.context!=='practice'&&owner.context!==e.context)throw Error('Invalid event context or attempt');if(Object.hasOwn(e,'patient')&&(e.patient??null)!==owner.patient)throw Error('Invalid event patient identity')}
+ return {store,resume};
+}
 export function decode(raw){
  if(raw===null)return {store:emptyStore(),resume:null};
  const x=JSON.parse(raw);
- if(x?.schemaVersion===SCHEMA_VERSION){const {schemaVersion,resume,...store}=x;return {store:validateStore(store),resume:validateResume(resume)}}
- if(x?.schemaVersion===2||object(x)&&x.schemaVersion===undefined){const {schemaVersion,resume=null,...old}=x;const store={...emptyStore(),...old};const refs=new Set([...store.sessions.map(s=>s.patient),...store.assignments.map(a=>a.patient),...Object.keys(store.goals),...Object.keys(store.notes),...(resume?.active?[resume.patient]:[])]);for(const key of refs)if(validPatient(key)&&!store.patients.some(p=>p.id===key))store.patients.push({id:key,name:'Test '+key,age:null,goal:''});return {store:validateStore(store),resume:validateResume(resume)}}
+ if(x?.schemaVersion===SCHEMA_VERSION){const {schemaVersion,resume,...store}=x;return validateIdentity(validateStore(store),validateResume(resume))}
+ if(x?.schemaVersion===2||object(x)&&x.schemaVersion===undefined){const {schemaVersion,resume=null,...old}=x;const store={...emptyStore(),...old};const refs=new Set([...store.sessions.map(s=>s.patient),...store.assignments.map(a=>a.patient),...Object.keys(store.goals),...Object.keys(store.notes),...(resume?.active?[resume.patient]:[])]);for(const key of refs)if(validPatient(key)&&!store.patients.some(p=>p.id===key))store.patients.push({id:key,name:'Test '+key,age:null,goal:''});return validateIdentity(validateStore(store),validateResume(resume))}
 
  throw Error('Unsupported storage version');
 }
-export function encode(store,resume){return JSON.stringify({...validateStore(store),schemaVersion:SCHEMA_VERSION,resume:validateResume(resume)})}
+export function encode(store,resume){const checked=validateIdentity(validateStore(store),validateResume(resume));return JSON.stringify({...checked.store,schemaVersion:SCHEMA_VERSION,resume:checked.resume})}
 export const STORE_LOCK=STORE_KEY+'-exclusive-write';
 export function openRepository(storage,locks=globalThis.navigator?.locks){
  let raw=null,blocked=false,initial;

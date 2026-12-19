@@ -37,3 +37,21 @@ test('missing origin lock fails closed, and write capability expires outside tra
 test('modular write verifies stored bytes before reporting success',async()=>{
  const s=memory(),r=openRepository(s,locks());s.setItem=()=>{};await assert.rejects(()=>r.write(emptyStore(),null),/verification failed/);assert.equal(s.value,null);
 });
+
+test('ambiguous run ownership, duplicate attempts, invalid assignments and orphan events are rejected',()=>{
+ const p=id=>({id,name:id,age:null,goal:''}),r={exercise:1,attempt:1,offered:[],used:[],note:'',activity:'vocab',category:'Animales',target:'dog',answer:'dog',result:'Correcto',attemptId:'a'};
+ const s={id:'run',patient:'P001',category:'Animales',note:'',rows:[r]},base={...emptyStore(),patients:[p('P001'),p('P002')],sessions:[s]};
+ const event={id:'event',runId:'run',attemptId:'a',sequence:1,context:'session',patient:'P001'};
+ assert.doesNotThrow(()=>encode({...base,events:[event]},null));
+ for(const invalid of [
+ {...base,sessions:[s,{...s,patient:'P002'}]},
+ {...base,sessions:[{...s,rows:[r,{...r,attempt:2}]}]},
+ {...base,practiceRuns:[{id:'run',patient:'P002',game:'vocab',category:'Animales',status:'completed',completed:1,total:1,date:'2026-12-19'}]},
+ {...base,events:[event,{...event,sequence:2}]},
+ {...base,events:[{...event,patient:'P002'}]},
+ {...base,events:[{...event,runId:'missing'}]},
+ {...base,events:[{...event,attemptId:'missing'}]},
+ {...base,events:[{...event,context:'free-play'}]},
+ {...base,assignments:[{id:'assignment',session:'run',patient:'P002',category:'Animales'}]},
+ ]){assert.throws(()=>encode(invalid,null));assert.throws(()=>decode(JSON.stringify({...invalid,schemaVersion:3,resume:null})))}
+});

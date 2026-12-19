@@ -11,8 +11,8 @@
  const keys=()=>Array.from({length:localStorage.length||0},(_,i)=>localStorage.key(i)).filter(k=>typeof k==='string');
  const currentEpoch=()=>localStorage.getItem(EPOCH)||'initial';
  let epoch='initial',stale=false;try{epoch=currentEpoch()}catch{stale=true}
- let pending=[],resetRecovery=[],writeFailed=false,resetFailed=false,unrecoverable=false;const readFailures=new Set(),quarantine=new Map();
- const rowKey=e=>JSON.stringify([e.patient||null,e.source||"original",e.id]);
+ let pending=[],resetRecovery=[],writeFailed=false,resetFailed=false,unrecoverable=false;const readFailures=new Set(),quarantine=new Map();let identityConflicts=[];
+ const rowKey=e=>JSON.stringify([e.patient||null,e.source||"original",e.source==="session-attempt"?e.run:null,e.id]);
  function persistedWarning(){try{if(localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')return true;for(let i=0;i<(localStorage.length||0);i++){const k=localStorage.key(i);if(k?.startsWith(BACKUP+'-')&&localStorage.getItem(k)==='1')return true}return false}catch{return true}}
  try{const raw=sessionStorage.getItem(OWN);if(raw){const backup=JSON.parse(raw),list=Array.isArray(backup)?backup:backup.rows,from=Array.isArray(backup)?'initial':backup.epoch;if(!Array.isArray(list))throw Error('Invalid backup');if(from===epoch){pending=list;writeFailed=!!pending.length}else{sessionStorage.removeItem(OWN)}}if(localStorage.getItem(OWN)==='1'&&!pending.length)unrecoverable=true}catch{unrecoverable=true}
  try{const saved=sessionStorage.getItem(RESET_BACKUP);if(saved){const rows=JSON.parse(saved);if(!Array.isArray(rows))throw Error('Invalid reset recovery');resetRecovery=rows}}catch{unrecoverable=true}
@@ -20,20 +20,44 @@
  function checkEpoch(){try{if(currentEpoch()!==epoch){stale=true;pending=[];writeFailed=false;unrecoverable=false;try{sessionStorage.removeItem(OWN)}catch{};return false}return !stale}catch{writeFailed=true;return false}}
  const record=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
  const validId=v=>typeof v==="string"&&v.length>0;
+ const validPatient=v=>typeof v==="string"&&/^(P00[123]|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(v);
+ const duplicates=ids=>{const seen=new Set(),bad=new Set();for(const id of ids)if(validId(id)){if(seen.has(id))bad.add(id);seen.add(id)}return bad};
+ const canonical=v=>JSON.stringify(v,(_k,x)=>record(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
  const listFields=v=>["used","offered","options"].every(k=>v[k]===undefined||Array.isArray(v[k])&&v[k].every(x=>typeof x==="string"));
  function cleanSource(key,data,fallback){let bad=false;const mark=()=>{bad=true};const list=(v,check)=>{if(!Array.isArray(v)){mark();return []}return v.filter(x=>{const ok=record(x)&&check(x);if(!ok)mark();return ok})};
   if(key===KEY||key===OLD||key.startsWith(SHARD)){data=list(data,x=>key===OLD||validId(x.id)&&(!x.patient||validId(x.patient)));return {data,bad}}
   if(!record(data))return {data:fallback,bad:true};
   const out={...data};for(const k of ["sessions","practiceRuns","events","patients","assignments"]){if(data[k]===undefined){out[k]=[];continue}out[k]=list(data[k],x=>validId(x.id)&&listFields(x)&&(k!=="sessions"||validId(x.patient))&&(k!=="practiceRuns"||x.patient==null||validId(x.patient)))}
-  out.sessions=out.sessions.map(x=>({...x,rows:list(x.rows===undefined?[]:x.rows,listFields)}));
-  for(const k of ["goals","notes"]){if(data[k]===undefined){out[k]={};continue}if(!record(data[k])){mark();out[k]={};continue}out[k]=Object.fromEntries(Object.entries(data[k]).flatMap(([id,v])=>{if(!Array.isArray(v)){mark();return []}const good=v.filter(x=>typeof x==="string");if(good.length!==v.length)mark();return [[id,good]]}))}
+  // Count identities in raw arrays before filtering malformed siblings. An invalid
+  // duplicate must not let its remaining counterpart acquire someone else's events.
+  const rawList=k=>Array.isArray(data[k])?data[k]:[];
+  const dupProfiles=duplicates(rawList("patients").map(p=>p?.id));
+  out.patients=out.patients.filter(p=>{const ok=validPatient(p.id)&&!dupProfiles.has(p.id);if(!ok)mark();return ok});
+  const known=new Set(out.patients.map(p=>p.id));
+  const runIds=[...rawList("sessions"),...rawList("practiceRuns")].map(r=>r?.id);
+  if(data.resume?.active)runIds.push(data.resume.active.runId);
+  const dupRuns=duplicates(runIds);
+  const safePatient=p=>p===null||p===undefined||known.has(p);
+  out.sessions=out.sessions.filter(x=>{const attemptIds=Array.isArray(x.rows)?x.rows.map(r=>r?.attemptId):[];const ok=!dupRuns.has(x.id)&&known.has(x.patient)&&duplicates(attemptIds).size===0;if(!ok)mark();return ok}).map(x=>({...x,rows:list(x.rows===undefined?[]:x.rows,listFields)}));
+  out.practiceRuns=out.practiceRuns.filter(x=>{const ok=!dupRuns.has(x.id)&&safePatient(x.patient);if(!ok)mark();return ok});
+  const owners=new Map(out.sessions.map(s=>[s.id,{patient:s.patient,context:"session",attempts:new Set(s.rows.map(r=>r.attemptId).filter(validId))}]));
+  for(const r of out.practiceRuns)owners.set(r.id,{patient:r.patient??null,context:r.context||"practice"});
+  const dupAssignments=duplicates(rawList("assignments").map(a=>a?.id));
+  out.assignments=out.assignments.filter(a=>{const ok=!dupAssignments.has(a.id)&&out.sessions.some(s=>s.id===a.session&&s.patient===a.patient);if(!ok)mark();return ok});
+  const a=data.resume?.active,t=data.resume?.homeTask;
+  if(a&&validId(a.runId)&&!dupRuns.has(a.runId)&&known.has(a.patient)&&data.resume.patient===a.patient&&duplicates([...(Array.isArray(a.rows)?a.rows:[]).map(r=>r?.attemptId),data.resume?.attempt?.id]).size===0){owners.set(a.runId,{patient:a.patient,context:"session",attempts:new Set([...(Array.isArray(a.rows)?a.rows:[]).map(r=>r?.attemptId),data.resume?.attempt?.id].filter(validId))})}else if(a)mark();
+  if(t){const patient=t.patient??null,context=t.assignment?"home-practice":"free-play",owner=owners.get(t.runId);if(!validId(t.runId)||dupRuns.has(t.runId)||!safePatient(patient)||t.assignment&&!out.assignments.some(a=>a.id===t.assignment&&a.patient===patient)||owner&&(owner.patient!==patient||!["practice",context].includes(owner.context))){mark();owners.delete(t.runId);out.sessions=out.sessions.filter(s=>s.id!==t.runId);out.practiceRuns=out.practiceRuns.filter(r=>r.id!==t.runId);out.resume=null}else if(!owner)owners.set(t.runId,{patient,context})}
+  const dupEvents=duplicates(rawList("events").map(e=>e?.id));
+  out.events=out.events.filter(e=>{const owner=owners.get(e.runId);const ok=!dupEvents.has(e.id)&&owner&&(owner.context==="session"?e.context==="session"&&owner.attempts.has(e.attemptId):["free-play","home-practice"].includes(e.context)&&(owner.context==="practice"||owner.context===e.context))&&(!Object.hasOwn(e,"patient")||(e.patient??null)===owner.patient);if(!ok)mark();return ok});
+
+  for(const k of ["goals","notes"]){if(data[k]===undefined){out[k]={};continue}if(!record(data[k])){mark();out[k]={};continue}out[k]=Object.fromEntries(Object.entries(data[k]).flatMap(([id,v])=>{if(!Array.isArray(v)){mark();return []}if(!known.has(id)){mark();return []}const good=v.filter(x=>typeof x==="string");if(good.length!==v.length)mark();return [[id,good]]}))}
   if(data.resume?.homeTask&&!validId(data.resume.homeTask.runId)){mark();out.resume=null}
   return {data:out,bad};
  }
  function read(key,fallback){let raw=null;try{raw=localStorage.getItem(key);const parsed=raw===null?fallback:JSON.parse(raw);const {data,bad}=cleanSource(key,parsed,fallback);if(bad){readFailures.add(key);quarantine.set(key,{source:key,raw,reason:"malformed-records"})}else{readFailures.delete(key);quarantine.delete(key)}return data}catch{readFailures.add(key);quarantine.set(key,{source:key,raw,reason:raw===null?"unavailable":"invalid-json"});return fallback}}
- function scanSources(){checkEpoch();stored();read(OLD,[]);read(MOD,{})}
- function failed(){scanSources();return stale||writeFailed||resetFailed||unrecoverable||resetRecovery.length>0||readFailures.size>0||persistedWarning()}
- function recoverySnapshot(){scanSources();return {scope:"fictional-demo-recovery-only",sources:[...quarantine.values()].map(x=>({...x})),pending:pending.map(x=>({...x})),resetPending:resetRecovery.map(x=>({...x}))}}
+ function scanSources(){checkEpoch();rows()}
+ function failed(){scanSources();return stale||writeFailed||resetFailed||unrecoverable||resetRecovery.length>0||identityConflicts.length>0||readFailures.size>0||persistedWarning()}
+ function recoverySnapshot(){scanSources();return {scope:"fictional-demo-recovery-only",sources:[...quarantine.values()].map(x=>({...x})),pending:pending.map(x=>({...x})),resetPending:resetRecovery.map(x=>({...x})),identityConflicts:identityConflicts.map(x=>({...x}))}}
  function downloadRecovery(){const data=recoverySnapshot(),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="Talk-and-Play-fictional-recovery.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  function stored(){const rows=read(KEY,[]);try{const prefix=SHARD+currentEpoch()+'-';const active=keys().filter(k=>k.startsWith(prefix));for(const k of [...readFailures])if(k.startsWith(SHARD)&&!active.includes(k)){readFailures.delete(k);quarantine.delete(k)}for(const k of active)rows.push(...read(k,[]));}catch{readFailures.add(EPOCH)}return rows}
  function flush(){
@@ -78,7 +102,15 @@
   const profileText=(values,kind)=>Object.entries(values||{}).flatMap(([patient,list])=>Array.isArray(list)?list.filter(x=>typeof x==='string'&&x.trim()).map((observation,i)=>({id:kind+'-'+i,patient,context:'profile',kind,observation})):[]);
   const feedback=assignments.filter(a=>typeof a.feedback==='string'&&a.feedback.trim()&&sessions.some(s=>s.id===a.session&&s.patient===a.patient&&s.approved)).map(a=>({id:a.id,patient:a.patient,session:a.session,assignmentId:a.id,category:a.category,context:'family',kind:'family-feedback',date:a.feedbackDate||'',observation:a.feedback}));
   const sources=[['profile-goal',goals],['patient-goal',profileText(m?.goals,'patient-goal')],['patient-note',profileText(m?.notes,'patient-note')],['family-feedback',feedback],['session-selection',selectionEvents],['legacy',legacy],['practice-event',extra],['session-attempt',professional],['session-note',notes],['original',[...a,...pending]]];
-  return [...new Map(sources.flatMap(([source,entries])=>entries.filter(e=>e&&e.id).map(e=>{const row={context:'practice',patient:null,...e,source};return [rowKey(row),row]}))).values()].sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+  const indexed=new Map(),conflicts=new Map();
+  for(const [source,entries] of sources)for(const e of entries){if(!e?.id)continue;const row={context:"practice",patient:null,...e,source},key=rowKey(row);
+   if(conflicts.has(key)){conflicts.get(key).push(row);continue}
+   if(!indexed.has(key)){indexed.set(key,row);continue}
+   const first=indexed.get(key);if(canonical(first)!==canonical(row)){indexed.delete(key);conflicts.set(key,[first,row])}
+  }
+  identityConflicts=[...conflicts].map(([key,records])=>({key,reason:"divergent-identity",records}));
+  return [...indexed.values()].sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+
  }
  function patients(){const m=read(MOD,{});return Array.isArray(m?.patients)?m.patients:[]}
  function exportProfiles(){const profiles=patients();const known=new Set(profiles.map(p=>p.id));return [...profiles,...[...new Set(rows().map(e=>e.patient).filter(id=>id&&!known.has(id)))].map(id=>({id,name:'Orphan / Huerfano / Orfao: '+id,orphan:true}))]}
@@ -91,7 +123,7 @@
   if(targets.some(k=>localStorage.getItem(k)!==null)||sessionStorage.getItem(OWN)!==null||currentEpoch()!==next)throw Error('Reset verification failed');
   sessionStorage.removeItem(RESET_BACKUP);if(sessionStorage.getItem(RESET_BACKUP)!==null)throw Error('Reset recovery cleanup failed');resetRecovery=[];pending=[];writeFailed=false;resetFailed=false;unrecoverable=false;readFailures.clear();quarantine.clear()
  }catch{resetFailed=true;try{localStorage.setItem(WARN,'1')}catch{}throw Error('Journal reset failed')}}
- function canAcknowledgeWarning(){scanSources();if(stale||pending.length||resetRecovery.length||resetFailed||readFailures.size||writeFailed)return false;try{return (unrecoverable||localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')&&!keys().some(k=>k.startsWith(BACKUP+'-')&&k!==OWN&&localStorage.getItem(k)==='1')}catch{return false}}
+ function canAcknowledgeWarning(){scanSources();if(stale||pending.length||resetRecovery.length||identityConflicts.length||resetFailed||readFailures.size||writeFailed)return false;try{return (unrecoverable||localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')&&!keys().some(k=>k.startsWith(BACKUP+'-')&&k!==OWN&&localStorage.getItem(k)==='1')}catch{return false}}
  function acknowledgeWarning(){
   if(!canAcknowledgeWarning())return false;
   try{
