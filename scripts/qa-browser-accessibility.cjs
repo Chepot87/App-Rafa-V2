@@ -122,4 +122,21 @@ for(const lang of ['es','en','pt-BR']){
  if(!content.includes(expected)||!content.includes('QA comment flashcards')||!content.includes('QA comment actions')||content.includes(profiles[1]))issues.push(['localized cumulative CSV download',lang]);
  await check('unified history download '+lang);
 }
+
+for(const width of [390,768,1440]){
+ await page.setViewportSize({width,height:width===1440?900:844});
+ for(const lang of ['es','en','pt-BR']){
+  for(const role of ['pro','child','family']){
+   await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
+   await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({schemaVersion:3,resume:null,sessions:[],assignments:[],goals:{},notes:{},events:[],practiceRuns:[],patients:[{id:'P001',name:'QA visual',age:null,goal:''}]})),storeKey);
+   await page.reload();await page.locator('#global-language').selectOption(lang);await page.locator('[data-act="role:'+role+'"]').click();await page.locator('html[data-portal="'+role+'"]').waitFor();
+   const info=await page.evaluate(()=>({portal:document.documentElement.dataset.portal,background:getComputedStyle(document.body).backgroundColor,art:!!document.querySelector('.world-art,.pro-art,.family-art'),icons:[...document.querySelectorAll('.game-icon')].every(e=>e.querySelector('svg[aria-hidden="true"]'))}));
+   const expected={pro:'rgb(246, 248, 244)',child:'rgb(239, 247, 255)',family:'rgb(255, 247, 239)'}[role];if(info.background!==expected||!info.art||!info.icons)issues.push(['portal identity',width,lang,role,info]);
+   if(role==='child'&&await page.locator('.child-home a.game-card').count()!==6)issues.push(['lost original activity',width,lang]);
+   await check('visual '+width+' '+lang+' '+role);
+  }
+ }
+ await page.goto(base+'/modular/activities.html?lang=en');await page.locator('#screen-home.active').waitFor();if(!await page.locator('.legacy-world-welcome').isVisible())issues.push(['legacy welcome not visible',width]);
+ await check('original activities visual '+width);await page.locator('button[onclick="openDefaultFlashcards()"]').click();if(await page.locator('.legacy-world-welcome').isVisible())issues.push(['decorative art visible during exercise',width]);await check('original exercise visual '+width);
+}
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});
