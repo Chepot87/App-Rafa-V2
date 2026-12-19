@@ -160,4 +160,18 @@ for(const lang of ['es','en','pt-BR']){
 }
 
 await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.reload();await page.locator('[data-act="role:pro"]').click();await page.locator('nav [data-act="go:library"]').click();await page.locator('#libcat').waitFor();if(await page.locator('#cumulative-export,[data-act^="libraryView:"]').count())issues.push(['redundant library data or export']);await page.locator('nav [data-act="go:history"]').click();await page.locator('#cumulative-export').waitFor();if(await page.locator('#cumulative-export').count()!==1)issues.push(['cumulative export duplicate']);await check('central export without library redundancy');
+
+await page.goto(base+'/modular/index.html?portal=child');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.goto(base+'/modular/index.html?portal=child');await page.locator('summary').click();await page.locator('[data-act="chooseGame:vocab"]').click();await page.locator('[data-act^="free:"]').first().click();
+await page.waitForFunction(key=>!!JSON.parse(localStorage.getItem(key))?.resume?.homeTask,storeKey);
+const choices=await page.evaluate(async key=>{const task=JSON.parse(localStorage.getItem(key)).resume.homeTask;const {createExercise,maxOptions}=await import('/modular/core/activity-runtime.mjs');const {items}=await import('/modular/content/catalog.mjs');const cat=items.find(i=>i.id===task.ids[0]).categoryId;const x=createExercise({activityId:'vocab',categoryId:cat,count:Math.min(3,maxOptions('vocab',cat)),n:1,seed:task.seed,targetId:task.ids[0]});return {wrong:x.options.find(o=>o!==x.target),right:x.target}},storeKey);
+const answer=id=>page.locator('[data-act="practiceAnswer:'+id+'"]');
+await answer(choices.wrong).click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.events?.length===1,storeKey);
+await answer(choices.wrong).click();await page.waitForTimeout(150);
+if(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.length,storeKey)!==1)issues.push(['repeat same selection']);
+await page.reload();await answer(choices.wrong).click();await page.waitForTimeout(150);
+if(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.length,storeKey)!==1)issues.push(['repeat after reload']);
+await answer(choices.right).click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.events?.length===2,storeKey);
+const results=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.map(e=>e.result),storeKey);
+if(JSON.stringify(results)!==JSON.stringify(['Incorrecto','Correcto']))issues.push(['legitimate retry lost',results]);
+await check('practice repeat suppression and legitimate retry');
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});

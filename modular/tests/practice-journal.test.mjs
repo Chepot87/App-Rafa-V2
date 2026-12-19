@@ -158,3 +158,11 @@ test('export localizes known category, mode, support, type, result and source va
 });
 
 test('cumulative export retains meaningful data and annotated verbal cards without navigation or passive views',()=>{const j=load();j.append({activity:'navigation',kind:'control',control:'go:library'});j.append({activity:'flashcards',kind:'view',stimulus:'dog'});const card=j.append({activity:'flashcards',kind:'view',stimulus:'cat'});j.observe(card.id,'Adult note');j.append({activity:'quiz',kind:'answer',result:'correct',answer:'bird'});j.append({activity:'actions',kind:'support',support:'cue'});j.append({activity:'directions',kind:'control',control:'next'});assert.equal(j.rows().length,6);for(const lang of ['es','en','pt-BR']){const detail=Object.values(j.workbook(lang))[1];assert.equal(detail.length,4);assert.ok(detail.some(r=>r[25]==='Adult note'));assert.ok(!detail.some(r=>r[13]==='go:library'||r[18]==='dog'||r[13]==='next'));assert.equal(Object.values(j.workbook(lang))[0].slice(7).reduce((n,r)=>n+r[2],0),1)}});
+
+test('malformed approval is quarantined without exporting its notes, selections, assignments or feedback',()=>{
+ for(const flags of [{approved:'false'},{approved:1},{approved:null},{approved:true,shared:'false'},{approved:false,shared:true}]){
+ const local=storage(),raw={patients:[{id:'P001',name:'A'}],sessions:[{id:'bad',patient:'P001',note:'SECRET_SESSION',rows:[{attemptId:'a',activity:'vocab',result:'Correcto',note:'SECRET_ROW'}],...flags},{id:'good',patient:'P001',approved:true,note:'SAFE_NOTE',rows:[]}],events:[{id:'e',runId:'bad',attemptId:'a',context:'session',response:'SECRET_EVENT'}],assignments:[{id:'x',session:'bad',patient:'P001',feedback:'SECRET_FEEDBACK'}]};local.setItem(mod,JSON.stringify(raw));const j=load(local);
+ assert.equal(j.failed(),true);for(const lang of ['es','en','pt-BR']){assert.doesNotMatch(j.csv(lang,'P001'),/SECRET_/);assert.doesNotMatch(JSON.stringify(j.workbook(lang,'P001')),/SECRET_/);assert.match(j.csv(lang,'P001'),/SAFE_NOTE/)}
+ assert.ok(j.recoverySnapshot().sources.some(s=>s.raw.includes('SECRET_ROW')));assert.equal(local.getItem(mod),JSON.stringify(raw));
+ }
+});

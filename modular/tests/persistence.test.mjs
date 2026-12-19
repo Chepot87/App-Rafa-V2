@@ -55,3 +55,12 @@ test('ambiguous run ownership, duplicate attempts, invalid assignments and orpha
  {...base,assignments:[{id:'assignment',session:'run',patient:'P002',category:'Animales'}]},
  ]){assert.throws(()=>encode(invalid,null));assert.throws(()=>decode(JSON.stringify({...invalid,schemaVersion:3,resume:null})))}
 });
+
+test('approval and sharing require actual booleans; malformed snapshots fail closed',()=>{
+ const base={...emptyStore(),patients:[{id:'P001',name:'QA',age:null,goal:''}]},s={id:'s',patient:'P001',category:'Animales',note:'Draft',rows:[]};
+ for(const flags of [{approved:'false'},{approved:1},{approved:null},{approved:true,shared:'false'},{approved:false,shared:true},{shared:true}]){
+ const store={...base,sessions:[{...s,...flags}]};const raw=JSON.stringify({...store,schemaVersion:3,resume:null});
+ assert.throws(()=>decode(raw));assert.throws(()=>encode(store,null));const memoryStore=memory(raw);assert.equal(openRepository(memoryStore,locks()).blocked,true);assert.equal(memoryStore.value,raw);
+ }
+ for(const flags of [{},{approved:false,shared:false},{approved:true,shared:true}])assert.doesNotThrow(()=>encode({...base,sessions:[{...s,...flags}]},null));
+});
