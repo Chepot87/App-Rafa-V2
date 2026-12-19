@@ -1,0 +1,7 @@
+﻿# Batch 09 - CI and test reliability
+
+2026-12-19. Read-only GitHub branch inspection: main and development/functionality-first both returned protected=false. The detailed branch protection and effective rules endpoints returned HTTP 403; required status checks could not be independently verified. No settings or permissions changed. Main remains untouched. Treat merge enforcement as UNVERIFIED / OPEN, not PASS.
+
+Recommended administrative action, subject to owner approval and repository plan support: require pull requests and successful App Rafa tests (job test) on main, block force pushes and deletion, and avoid bypasses where supported. Verify on a disposable PR, not by pushing to main.
+
+Speech adapter moved to modular/core/speech.mjs; unit tests import real production code with injected speech API. Tests cover valid catalog labels/locales, cancellation, unsupported locale/ID, missing API, and exception handling. Journal fidelity tests locate columns by localized header and selections by sequence/attempt ID rather than fixed indices. Some legacy markup/layout assertions still intentionally inspect rendered markup or fixed format contracts. CI explicitly provisions Python 3.12 for independent XLSX archive/XML validation on Linux; Windows local tests use PowerShell/.NET. Browser QA remains a separate local check with Playwright and Edge; actual screen-reader and physical-device validation remain open. No clinical decisions, backend, real data, or merge.

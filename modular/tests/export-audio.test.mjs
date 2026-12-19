@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import vm from 'node:vm';
 import {items} from '../content/catalog.mjs';
+import {speakCatalogWord} from '../core/speech.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 function setup(){const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)},window={};const c=vm.createContext({window,localStorage:storage,sessionStorage:storage,crypto:{randomUUID},TextEncoder});vm.runInContext(read('../practice-journal.js'),c);vm.runInContext(read('../original-xlsx.js'),c);return {journal:window.TalkPlayJournal,xlsx:window.makeOriginalXlsx,storage};}
 function parseZip(bytes){
@@ -40,10 +41,14 @@ test('formula-like text stays text in XLSX and is escaped in CSV',()=>{
 test('oversized observations are truncated with explicit workbook warning',()=>{
  const {journal}=setup();journal.append({activity:'match',kind:'answer',observation:'x'.repeat(33000)});const book=Object.values(journal.workbook());assert.equal(book[0][5][1],'YES');assert.equal(book[1][1][25].length,32767);
 });
-test('speakWord uses real catalog and correct locale, cancels previous speech, handles missing API',()=>{
- const html=read('../index.html'),source=html.match(/const speakWord=id=>\{.*?\};const hearLabel/s)?.[0].replace(/const hearLabel$/,'');assert.ok(source);
- const item=items[0];let calls=[],c=vm.createContext({catalogItems:items,locale:'es',speechSynthesis:{cancel:()=>calls.push('cancel'),speak:u=>calls.push(u)},SpeechSynthesisUtterance:class{constructor(text){this.text=text}}});
- vm.runInContext(source,c);
- for(const [locale,lang] of [['es','es-US'],['en','en-US'],['pt-BR','pt-BR']]){c.locale=locale;assert.equal(vm.runInContext('speakWord('+JSON.stringify(item.id)+')',c),true);assert.equal(calls.at(-2),'cancel');assert.equal(calls.at(-1).text,item.labels[locale]);assert.equal(calls.at(-1).lang,lang);}
- assert.equal(vm.runInContext("speakWord('unknown')",c),false);c.speechSynthesis=undefined;assert.equal(vm.runInContext('speakWord('+JSON.stringify(item.id)+')',c),false);
+test('speech adapter uses real catalog, correct locale, and cancels prior speech',()=>{
+ const item=items[0],calls=[],api={speechSynthesis:{cancel:()=>calls.push('cancel'),speak:u=>calls.push(u)},SpeechSynthesisUtterance:class{constructor(text){this.text=text}}};
+ for(const [locale,lang] of [['es','es-US'],['en','en-US'],['pt-BR','pt-BR']]){assert.equal(speakCatalogWord(item.id,locale,items,api),true);assert.equal(calls.at(-2),'cancel');assert.equal(calls.at(-1).text,item.labels[locale]);assert.equal(calls.at(-1).lang,lang);assert.equal(calls.at(-1).rate,0.85)}
+ assert.equal(speakCatalogWord('unknown','es',items,api),false);
+ assert.equal(speakCatalogWord(item.id,'xx',items,api),false);
+ assert.equal(speakCatalogWord(item.id,'es',items,{}),false);
+});
+test('speech adapter reports synthesis exceptions without crashing',()=>{
+ const item=items[0],api={speechSynthesis:{cancel(){throw Error('unavailable')},speak(){}},SpeechSynthesisUtterance:class{}};
+ assert.equal(speakCatalogWord(item.id,'es',items,api),false);
 });

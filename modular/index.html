@@ -14,6 +14,7 @@ header .head{padding-block:6px;min-height:0;flex-wrap:nowrap}header .right{flex-
 const $=s=>document.querySelector(s),app=$('#app');const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const E=escapeHtml;const icons={pro:'<path d="M4 20v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8"/>',child:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3l6 6-6 2zM3 15h8v6H3z"/>',family:'<path d="M3 11l9-8 9 8v10H3zM9 21v-6h6v6"/>',report:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'};const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.child}</svg>`;
 import {items as catalogItems, categories as exportCategories, art, categoryById} from './content/catalog.mjs';
 import {LOCALES,translate,readLocale,writeLocale} from './core/i18n.mjs';
+import {speakCatalogWord} from './core/speech.mjs';
 import {activities,createExercise,maxOptions,makeSeed,practiceTargets,evaluate,createMatchExercise} from './core/activity-runtime.mjs';
 import {newId,selectionEvent,appendEvent,eventsForAttempt,eventsForRun} from './core/event-log.mjs';
 import {emptyStore,openRepository} from './core/persistence.mjs';
@@ -21,7 +22,7 @@ globalThis.TalkPlayJournal?.setCatalog(catalogItems,exportCategories);
 let locale=readLocale(localStorage);const t=(k,v)=>translate(locale,k,v);const categoryIdFor=es=>items.find(i=>i.category===es)?.categoryId;const categoryLabel=es=>categoryById(categoryIdFor(es))?.labels[locale]||es;const patientLabel=p=>p?.name||t('Sin paciente');
 // Transitional view adapter: the old demo UI still uses Spanish labels.
 const items = catalogItems.map(i=>({id:i.id,categoryId:i.categoryId,category:categoryById(i.categoryId).labels.es,es:i.labels.es,en:i.labels.en,pt:i.labels['pt-BR']}));
-const speakWord=id=>{const synth=globalThis.speechSynthesis,Utterance=globalThis.SpeechSynthesisUtterance;if(!synth||!Utterance)return false;const item=catalogItems.find(i=>i.id===id);if(!item)return false;try{const u=new Utterance(item.labels[locale]);u.lang=({'es':'es-US','en':'en-US','pt-BR':'pt-BR'})[locale];u.rate=0.85;synth.cancel();synth.speak(u);return true}catch{return false}};const hearLabel=()=>({'es':'Escuchar de nuevo','en':'Hear again','pt-BR':'Ouvir novamente'})[locale];
+const speakWord=id=>speakCatalogWord(id,locale,catalogItems);const hearLabel=()=>({'es':'Escuchar de nuevo','en':'Hear again','pt-BR':'Ouvir novamente'})[locale];
 const picture=(id,neutral=false)=>`<svg viewBox="0 0 110 110" ${neutral?'aria-hidden="true" focusable="false"':'role="img" aria-label="'+E(name(id)||t('Imagen'))+'"'}>${art[id]||''}</svg>`;
 const aids=['Auditiva','Visual','Táctil','Gesto'];const modes=['Espontáneo','Sonsacado','Manipulado','Imitado'];const cats=[...new Set(items.map(x=>x.category))];const blank=emptyStore;const repository=openRepository(localStorage);let store=repository.initial.store;
 let state={role:null,page:'landing',patient:store.patients[0]?.id||'',childPatient:'',category:'Animales',activity:'exclude',count:3,active:null,attempt:null,report:null,open:null,library:'',homeTask:null,...(repository.initial.resume||{})};
