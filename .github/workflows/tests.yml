@@ -22,6 +22,6 @@ jobs:
       - name: Verify Python runtime for XLSX validation
         run: python3 --version
       - name: Run all legacy and modular tests
-        run: node --test tests/*.test.cjs modular/tests/*.test.mjs
+        run: node scripts/verify-tests.cjs
       - name: Verify content inventory
         run: node scripts/content-inventory.cjs --check
