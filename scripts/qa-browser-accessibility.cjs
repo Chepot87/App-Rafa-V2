@@ -69,4 +69,22 @@ await page.locator('[data-act="practiceDone"]').click();await page.locator('#swi
 const canceled=await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key));return s.events.every(e=>[...s.sessions,...s.practiceRuns].some(r=>r.id===e.runId))&&!window.TalkPlayJournal.failed()},storeKey);if(!canceled)issues.push(['cancelled session orphaned events']);await check('guided session, assigned practice and cancellation');
 await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key));const second={id:crypto.randomUUID(),name:'QA Identity B',age:null,goal:''};s.patients.push(second);s.sessions.push({...s.sessions[0],patient:second.id});localStorage.setItem(key,JSON.stringify(s))},storeKey);await page.reload();await page.locator('[data-act="role:pro"]').click();await page.locator('#storage-recovery').waitFor({state:'visible'});
 const isolated=await page.evaluate(key=>{const s=JSON.parse(localStorage.getItem(key));return window.TalkPlayJournal.failed()&&s.patients.every(p=>!window.TalkPlayJournal.csv('en',p.id).includes('Identity QA note'))&&window.TalkPlayJournal.recoverySnapshot().sources.some(x=>x.source===key)},storeKey);if(!isolated)issues.push(['duplicate run browser export crossed patient']);await check('ambiguous run browser quarantine');
+
+await page.goto(base+'/modular/index.html');
+const legacy=await page.evaluate(async key=>{
+ localStorage.clear();sessionStorage.clear();const {createExercise,practiceTargets}=await import('/modular/core/activity-runtime.mjs');const {selectionEvent,appendEvent}=await import('/modular/core/event-log.mjs');
+ const seed=42,ids=practiceTargets('animals',seed),x=createExercise({activityId:'vocab',categoryId:'animals',seed,n:1,count:3,targetId:ids[0],version:1});
+ const task={runId:crypto.randomUUID(),attemptId:crypto.randomUUID(),category:'Animales',assignment:null,patient:null,game:'vocab',index:0,seed,ids,selected:x.target,visited:[],startedAt:new Date().toISOString()};
+ const event=selectionEvent({context:'free-play',runId:task.runId,attemptId:task.attemptId,patient:null,exercise:x,response:x.target,locale:'en'});
+ localStorage.setItem('talk-play-modular-language-v1','en');localStorage.setItem(key,JSON.stringify({schemaVersion:3,sessions:[],assignments:[],goals:{},notes:{},events:appendEvent([],event),patients:[],practiceRuns:[],resume:{role:'child',page:'practice',patient:'',category:'Animales',activity:'exclude',count:3,active:null,attempt:null,homeTask:task}}));
+ return {options:x.options,target:x.target,eventId:event.id};
+},storeKey);
+await page.reload();await page.locator('[data-act="practiceNext"]').waitFor({state:'visible'});
+const priorOptions=await page.locator('[data-act^="practiceAnswer:"]').evaluateAll(a=>a.map(b=>b.dataset.act.split(':')[1]));
+if(JSON.stringify(priorOptions)!==JSON.stringify(legacy.options))issues.push(['legacy resumed options changed',priorOptions,legacy.options]);
+if(!await page.getByText('Previous exercise preserved.',{exact:false}).isVisible())issues.push(['legacy notice missing']);
+await page.locator('[data-act="practiceNext"]').click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.resume?.homeTask?.activityVersion===2,storeKey);
+await page.locator('[data-act^="practiceAnswer:"]').first().click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.events?.length===2,storeKey);
+const versions=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.map(e=>({id:e.id,version:e.activityVersion})),storeKey);
+if(versions[0].id!==legacy.eventId||versions[0].version!==1||versions[1].version!==2)issues.push(['legacy event history changed',versions]);await check('legacy exercise replay and next-version transition');
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});
