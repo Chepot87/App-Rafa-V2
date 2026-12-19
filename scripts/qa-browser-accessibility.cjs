@@ -109,4 +109,17 @@ for(const [index,activity] of ['flashcards','quiz','match','directions','express
 }
 await page.goto(base+'/modular/index.html');const cumulative=await page.evaluate(({a,b})=>{const j=window.TalkPlayJournal;return {a:j.csv('en',a),b:j.csv('en',b),notes:j.rows().filter(r=>r.observation?.startsWith('QA comment ')).length}}, {a:profiles[0],b:profiles[1]});
 if(cumulative.notes!==6||['flashcards','quiz','match','directions','expressive','actions'].some(k=>!cumulative.a.includes('QA comment '+k))||cumulative.b.includes('QA comment'))issues.push(['cumulative observations missing or cross-patient',cumulative.notes]);await check('cumulative comments after reload');
+
+await page.locator('[data-act="role:pro"]').click();await page.locator('nav [data-act="go:history"]').click();await page.locator('nav [data-act="go:history"][aria-current="page"]').waitFor();
+for(const lang of ['es','en','pt-BR']){
+ await page.locator('#global-language').selectOption(lang);
+ const selector=page.locator('select[aria-label]').last();await selector.waitFor({state:'visible'});await selector.selectOption(profiles[0]);
+ const label=lang==='en'?'Cumulative Excel (.xlsx)':'Excel acumulado (.xlsx)';
+ const [xlsx]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:label,exact:true}).click()]);
+ const bytes=fs.readFileSync(await xlsx.path());if(bytes.readUInt32LE(0)!==0x04034b50||!xlsx.suggestedFilename().includes(profiles[0]))issues.push(['invalid cumulative XLSX download',lang]);
+ const [csv]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'CSV',exact:true}).click()]);
+ const content=fs.readFileSync(await csv.path(),'utf8'),expected={es:'Codigo tipo',en:'Type code','pt-BR':'Codigo tipo'}[lang];
+ if(!content.includes(expected)||!content.includes('QA comment flashcards')||!content.includes('QA comment actions')||content.includes(profiles[1]))issues.push(['localized cumulative CSV download',lang]);
+ await check('unified history download '+lang);
+}
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});

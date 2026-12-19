@@ -27,7 +27,7 @@ test('XLSX archive opens, XML parses, sheet names and detail controls are valid 
   const book=journal.workbook(locale),parts=parseZip(xlsx(book));assert.equal(Object.keys(parts).length,7);
   const names=Array.from(parts['xl/workbook.xml'].matchAll(/<sheet name="([^"]+)"/g),m=>m[1]);
   assert.deepEqual(names,Object.keys(book));assert.ok(names.every(n=>n.length<=31&&!/[\\/:?*\[\]]/.test(n)));
-  const detail=parts['xl/worksheets/sheet2.xml'];assert.match(detail,/state="frozen"/);assert.match(detail,/autoFilter ref="A1:AI2"/);
+  const detail=parts['xl/worksheets/sheet2.xml'];assert.match(detail,/state="frozen"/);assert.match(detail,/autoFilter ref="A1:AL2"/);
   assert.equal((detail.match(/<row r=/g)||[]).length,2);
  }
 });
