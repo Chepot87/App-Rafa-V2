@@ -55,3 +55,21 @@ test('patient history includes goals notes family feedback and full selection ev
  }
 });
 test('unknown model status remains blank, known false is explicit',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'a1',activity:'vocab',result:'Correcto'},{attemptId:'a2',activity:'vocab',result:'Correcto',model:false,exposed:false}]}]}));const j=load(local);const detail=rowsByHeader(j.workbook('en','P001')['All records']);const byId=Object.fromEntries(detail.map(r=>[r['Attempt ID'],r]));assert.equal(byId.a1['Model shown'],'');assert.equal(byId.a1['Model exposure'],'');assert.equal(byId.a2['Model shown'],'NO');assert.equal(byId.a2['Model exposure'],'NO')});
+
+test('malformed records are quarantined while unaffected patients and rows remain exportable',()=>{
+ const local=storage(),key='talk-play-unified-practice-v1';const raw=JSON.stringify({patients:[null,{id:'P001',name:'A'}],sessions:[null,{id:'bad',patient:'P001',rows:'broken'},{id:'ok',patient:'P001',approved:true,rows:[null,{attemptId:'bad',used:'invalid'},{attemptId:'valid',activity:'vocab',result:'Correcto',note:'valid observation'}]}],events:[null,{id:'bad-event',used:42}],goals:{P001:['goal',null]}});
+ local.setItem(mod,raw);local.setItem(key,JSON.stringify([null,{id:'valid-original',patient:'P001',activity:'quiz',kind:'answer',result:'correct'}]));const j=load(local);
+ assert.equal(j.failed(),true);assert.ok(j.exportProfiles().some(p=>p.id==='P001'));assert.ok(j.csv('en','P001').includes('valid observation'));assert.ok(j.csv('en','P001').includes('valid-original'));assert.ok(j.csv('en','P001').includes('goal'));assert.equal(Object.values(j.workbook('en','P001'))[0][3][1],'YES');
+ const q=j.recoverySnapshot();assert.equal(q.sources.length,2);assert.equal(q.sources.find(x=>x.source===mod).raw,raw);assert.equal(local.getItem(mod),raw);
+ j.append({id:'pending-safe',patient:'P001',activity:'quiz',kind:'answer'});assert.ok(j.rows().some(r=>r.id==='pending-safe'));assert.equal(j.recoverySnapshot().pending.length,1);assert.ok(JSON.parse(local.getItem(key)).includes(null));
+});
+test('invalid JSON is preserved separately and partial export never includes raw corrupt data',()=>{
+ const local=storage(),key='talk-play-unified-practice-v1';local.setItem(mod,'{broken-private-fixture');local.setItem(key,JSON.stringify([{id:'safe',activity:'quiz',kind:'answer'}]));const j=load(local);
+ assert.equal(j.failed(),true);assert.equal(j.rows().length,1);assert.ok(j.csv('en').includes('safe'));assert.ok(!j.csv('en').includes('broken-private-fixture'));assert.equal(j.recoverySnapshot().sources[0].raw,'{broken-private-fixture');
+ local.setItem(mod,'{}');assert.equal(j.failed(),false);assert.equal(j.recoverySnapshot().sources.length,0);
+});
+
+test('journal reset verifies that storage actually removed the requested keys',()=>{
+ const local=storage(),j=load(local),key='talk-play-unified-practice-v1';j.append({kind:'answer',activity:'match'});const remove=local.removeItem;local.removeItem=k=>{if(k!==key)remove(k)};
+ assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);assert.ok(local.getItem(key));local.removeItem=remove;j.reset();assert.equal(local.getItem(key),null);assert.equal(j.failed(),false);
+});
