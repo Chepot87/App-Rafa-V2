@@ -18,9 +18,9 @@ for(const lang of ['es','en','pt-BR']){
  await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.reload();await page.locator('#global-language').selectOption(lang);
  await page.locator('[data-act="role:pro"]').click();if(await page.locator('#storage-recovery').isVisible())issues.push(['recovery visible without corruption',lang]);
  await page.evaluate(()=>localStorage.setItem('talk-play-unified-practice-v1','{broken-demo-journal'));await page.reload();await page.locator('[data-act="role:pro"]').click();
- if(!await page.locator('#storage-recovery').isVisible())issues.push(['recovery missing on pro portal',lang]);
+ await page.locator('nav [data-act="go:patients"]').waitFor({state:'visible'});if(!await page.locator('#storage-recovery').isVisible())issues.push(['recovery missing on pro portal',lang]);
  else{await page.evaluate(()=>{window.__qaConfirmCount=0;window.confirm=()=>{window.__qaConfirmCount++;return true}});const [d]=await Promise.all([page.waitForEvent('download',{timeout:6000}),page.locator('#storage-recovery').click({timeout:3000})]);if(await page.evaluate(()=>window.__qaConfirmCount)!==1)issues.push(['recovery confirmation missing',lang]);const backup=JSON.parse(fs.readFileSync(await d.path(),'utf8'));if(!backup.sources.some(x=>x.raw==='{broken-demo-journal'))issues.push(['recovery did not contain corrupt source',lang]);}
- await check(lang+' corrupt journal pro');await page.locator('#switch').click();await page.locator('[data-act="role:child"]').click();if(await page.locator('#storage-recovery').isVisible())issues.push(['recovery visible in child portal',lang]);
+ await check(lang+' corrupt journal pro');await page.locator('#switch').click();await page.locator('[data-act="role:child"]').click();await page.locator('[data-act="role:child"]').waitFor({state:'detached'});if(await page.locator('#storage-recovery').isVisible())issues.push(['recovery visible in child portal',lang]);
  await page.evaluate(()=>localStorage.setItem('talk-play-modular-preview-v2-full-catalog','{broken-modular'));await page.reload();if(!await page.locator('#storage-reload').isVisible())issues.push(['reload action missing',lang]);await check(lang+' corrupt modular');
 }
 
@@ -34,5 +34,23 @@ const rejected=await other.evaluate(()=>window.TalkPlayJournal.append({id:'stale
 if(await page.evaluate(()=>window.TalkPlayJournal.rows().length)!==0)issues.push(['reset resurrected rows']);
 await other.reload();await other.locator('[data-act="role:pro"]').click();await other.evaluate(()=>window.TalkPlayJournal.append({id:'fresh-tab',activity:'quiz',kind:'answer'}));const fresh=await page.evaluate(()=>window.TalkPlayJournal.rows().map(r=>r.id));if(JSON.stringify(fresh)!=='["fresh-tab"]')issues.push(['reloaded tab unable to save',fresh]);
 await other.close();await check('cross-tab append and reset');
-await page.evaluate(()=>localStorage.setItem('talk-play-unified-practice-v1-incomplete','1'));await page.reload();await page.locator('[data-act="role:pro"]').click();if(!await page.locator('#storage-ack').isVisible())issues.push(['legacy warning acknowledgement unavailable']);else{await page.evaluate(()=>{window.confirm=()=>true});await page.locator('#storage-ack').click();if(await page.evaluate(()=>window.TalkPlayJournal.failed()))issues.push(['acknowledged warning still active'])}await check('legacy warning acknowledgement');
+await page.evaluate(()=>localStorage.setItem('talk-play-unified-practice-v1-incomplete','1'));await page.reload();await page.locator('[data-act="role:pro"]').click();await page.locator('nav [data-act="go:patients"]').waitFor({state:'visible'});if(!await page.locator('#storage-ack').isVisible())issues.push(['legacy warning acknowledgement unavailable']);else{await page.evaluate(()=>{window.confirm=()=>true});await page.locator('#storage-ack').click();if(await page.evaluate(()=>window.TalkPlayJournal.failed()))issues.push(['acknowledged warning still active'])}await check('legacy warning acknowledgement');
+
+await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.reload();
+const concurrent=await page.context().newPage();await concurrent.goto(base+'/modular/index.html');
+const enterPatientForm=async(p,name)=>{await p.locator('[data-act="role:pro"]').click();await p.locator('nav [data-act="go:patients"]').click();await p.locator('[data-act="go:patientNew"]').click();await p.locator('#newalias').fill(name)};
+await enterPatientForm(page,'QA Alice');await enterPatientForm(concurrent,'QA Bob');
+const storeKey='talk-play-modular-preview-v2-full-catalog';
+await page.evaluate(async key=>{await new Promise(resolve=>{navigator.locks.request(key+'-exclusive-write',()=>{resolve();return new Promise(release=>{window.__releaseAuditLock=release})})})},storeKey);
+await Promise.all([page.locator('[data-act="createPatient"]').click(),concurrent.locator('[data-act="createPatient"]').click()]);
+if(await page.evaluate(key=>localStorage.getItem(key),storeKey)!==null)issues.push(['modular write bypassed held origin lock']);
+await page.evaluate(()=>window.__releaseAuditLock());
+await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'null')?.patients?.length===1,storeKey);
+await Promise.race([page.locator('#storage-reload').waitFor({state:'visible',timeout:5000}),concurrent.locator('#storage-reload').waitFor({state:'visible',timeout:5000})]);
+const initialNames=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).patients.map(p=>p.name),storeKey);
+if(initialNames.length!==1)issues.push(['concurrent writes did not retain exactly one committed snapshot',initialNames]);
+const loser=initialNames[0]==='QA Alice'?concurrent:page,missing=initialNames[0]==='QA Alice'?'QA Bob':'QA Alice';
+await loser.locator('#storage-reload').waitFor({state:'visible'});await loser.reload();await enterPatientForm(loser,missing);await loser.locator('[data-act="createPatient"]').click();await loser.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'null')?.patients?.length===2,storeKey);
+const finalNames=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).patients.map(p=>p.name).sort(),storeKey);if(JSON.stringify(finalNames)!=='["QA Alice","QA Bob"]')issues.push(['retry after conflict lost profile',finalNames]);
+await concurrent.close();await check('modular exclusive lock conflict and retry');
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});

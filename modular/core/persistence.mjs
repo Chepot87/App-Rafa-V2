@@ -39,12 +39,26 @@ export function decode(raw){
  throw Error('Unsupported storage version');
 }
 export function encode(store,resume){return JSON.stringify({...validateStore(store),schemaVersion:SCHEMA_VERSION,resume:validateResume(resume)})}
-export function openRepository(storage){
+export const STORE_LOCK=STORE_KEY+'-exclusive-write';
+export function openRepository(storage,locks=globalThis.navigator?.locks){
  let raw=null,blocked=false,initial;
  try{raw=storage.getItem(STORE_KEY);initial=decode(raw)}catch{blocked=true;initial={store:emptyStore(),resume:null}}
- return {initial,get blocked(){return blocked},write(store,resume,{reset=false}={}){
- if(blocked&&!reset)throw Error('Storage unavailable or invalid');
- if(storage.getItem(STORE_KEY)!==raw)throw Error('Storage changed in another tab');
- const next=encode(store,resume);storage.setItem(STORE_KEY,next);raw=next;blocked=false;
- }};
+ function withLock(action){
+  // Read-only navigation can still work when Web Locks is unavailable.
+  // No modular writes (including reset) are permitted without the origin lock.
+  if(typeof locks?.request!=='function')return Promise.resolve().then(()=>action(()=>{throw Error('Exclusive storage lock unavailable')}));
+  return locks.request(STORE_LOCK,{mode:'exclusive'},()=>{
+   let active=true;
+   const write=(store,resume,{reset=false}={})=>{
+    if(!active)throw Error('Storage transaction expired');
+    if(blocked&&!reset)throw Error('Storage unavailable or invalid');
+    if((storage.getItem(STORE_KEY)??null)!==raw)throw Error('Storage changed in another tab');
+    const next=encode(store,resume);storage.setItem(STORE_KEY,next);
+    if(storage.getItem(STORE_KEY)!==next)throw Error('Storage write verification failed');
+    raw=next;blocked=false;
+   };
+   try{return action(write)}finally{active=false}
+  });
+ }
+ return {initial,get blocked(){return blocked},get lockAvailable(){return typeof locks?.request==='function'},withLock,write(store,resume,options){return withLock(write=>write(store,resume,options))}};
 }

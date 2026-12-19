@@ -7,14 +7,15 @@
  const copy={es:['Exportar Excel completo','Registro local de pr\u00e1ctica','No se pudo guardar todo. Exporta antes de salir.','Resumen','Todos los registros','Fecha UTC','Sesion','Actividad','Ronda','Ejercicio','Paso','Nivel','Categoria','Tipo','Control','Respuesta','Esperada','Resultado','Apoyo','Estimulo','Opciones','ID respuesta','ID esperado','ID evento','Registros','Aciertos','Errores','Observaciones del adulto','Datos ficticios; no es una evaluacion clinica.'],en:['Export full Excel','Local practice journal','Could not save everything. Export before leaving.','Summary','All records','UTC date','Session','Activity','Run','Exercise','Step','Level','Category','Type','Control','Answer','Expected','Result','Support','Stimulus','Options','Answer ID','Expected ID','Event ID','Records','Correct','Incorrect','Adult observations','Fictional data; not a clinical assessment.'],'pt-BR':['Exportar Excel completo','Registro local de pr\u00e1tica','Nao foi possivel salvar tudo. Exporte antes de sair.','Resumo','Todos os registros','Data UTC','Sessao','Atividade','Rodada','Exercicio','Etapa','Nivel','Categoria','Tipo','Controle','Resposta','Esperada','Resultado','Apoio','Estimulo','Opcoes','ID resposta','ID esperado','ID evento','Registros','Acertos','Erros','Observacoes do adulto','Dados ficticios; nao e uma avaliacao clinica.']};
  const uuid=()=>crypto.randomUUID();
  let session;try{session=sessionStorage.getItem('talk-play-practice-session');if(!session){session=uuid();sessionStorage.setItem('talk-play-practice-session',session)}}catch{session=uuid()}
- const WARN=KEY+'-incomplete', BACKUP=KEY+'-pending', OWN=BACKUP+'-'+session, EPOCH=KEY+'-generation', SHARD=KEY+'-batch-';
+ const WARN=KEY+'-incomplete', BACKUP=KEY+'-pending', OWN=BACKUP+'-'+session, EPOCH=KEY+'-generation', SHARD=KEY+'-batch-', RESET_BACKUP=OWN+'-reset-recovery';
  const keys=()=>Array.from({length:localStorage.length||0},(_,i)=>localStorage.key(i)).filter(k=>typeof k==='string');
  const currentEpoch=()=>localStorage.getItem(EPOCH)||'initial';
  let epoch='initial',stale=false;try{epoch=currentEpoch()}catch{stale=true}
- let pending=[],writeFailed=false,resetFailed=false,unrecoverable=false;const readFailures=new Set(),quarantine=new Map();
+ let pending=[],resetRecovery=[],writeFailed=false,resetFailed=false,unrecoverable=false;const readFailures=new Set(),quarantine=new Map();
  const rowKey=e=>JSON.stringify([e.patient||null,e.source||"original",e.id]);
  function persistedWarning(){try{if(localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')return true;for(let i=0;i<(localStorage.length||0);i++){const k=localStorage.key(i);if(k?.startsWith(BACKUP+'-')&&localStorage.getItem(k)==='1')return true}return false}catch{return true}}
  try{const raw=sessionStorage.getItem(OWN);if(raw){const backup=JSON.parse(raw),list=Array.isArray(backup)?backup:backup.rows,from=Array.isArray(backup)?'initial':backup.epoch;if(!Array.isArray(list))throw Error('Invalid backup');if(from===epoch){pending=list;writeFailed=!!pending.length}else{sessionStorage.removeItem(OWN)}}if(localStorage.getItem(OWN)==='1'&&!pending.length)unrecoverable=true}catch{unrecoverable=true}
+ try{const saved=sessionStorage.getItem(RESET_BACKUP);if(saved){const rows=JSON.parse(saved);if(!Array.isArray(rows))throw Error('Invalid reset recovery');resetRecovery=rows}}catch{unrecoverable=true}
  function rememberPending(){try{sessionStorage.setItem(OWN,JSON.stringify({epoch,rows:pending}))}catch{}try{if(currentEpoch()===epoch)localStorage.setItem(OWN,'1')}catch{}}
  function checkEpoch(){try{if(currentEpoch()!==epoch){stale=true;pending=[];writeFailed=false;unrecoverable=false;try{sessionStorage.removeItem(OWN)}catch{};return false}return !stale}catch{writeFailed=true;return false}}
  const record=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
@@ -31,8 +32,8 @@
  }
  function read(key,fallback){let raw=null;try{raw=localStorage.getItem(key);const parsed=raw===null?fallback:JSON.parse(raw);const {data,bad}=cleanSource(key,parsed,fallback);if(bad){readFailures.add(key);quarantine.set(key,{source:key,raw,reason:"malformed-records"})}else{readFailures.delete(key);quarantine.delete(key)}return data}catch{readFailures.add(key);quarantine.set(key,{source:key,raw,reason:raw===null?"unavailable":"invalid-json"});return fallback}}
  function scanSources(){checkEpoch();stored();read(OLD,[]);read(MOD,{})}
- function failed(){scanSources();return stale||writeFailed||resetFailed||unrecoverable||readFailures.size>0||persistedWarning()}
- function recoverySnapshot(){scanSources();return {scope:"fictional-demo-recovery-only",sources:[...quarantine.values()].map(x=>({...x})),pending:pending.map(x=>({...x}))}}
+ function failed(){scanSources();return stale||writeFailed||resetFailed||unrecoverable||resetRecovery.length>0||readFailures.size>0||persistedWarning()}
+ function recoverySnapshot(){scanSources();return {scope:"fictional-demo-recovery-only",sources:[...quarantine.values()].map(x=>({...x})),pending:pending.map(x=>({...x})),resetPending:resetRecovery.map(x=>({...x}))}}
  function downloadRecovery(){const data=recoverySnapshot(),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="Talk-and-Play-fictional-recovery.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  function stored(){const rows=read(KEY,[]);try{const prefix=SHARD+currentEpoch()+'-';const active=keys().filter(k=>k.startsWith(prefix));for(const k of [...readFailures])if(k.startsWith(SHARD)&&!active.includes(k)){readFailures.delete(k);quarantine.delete(k)}for(const k of active)rows.push(...read(k,[]));}catch{readFailures.add(EPOCH)}return rows}
  function flush(){
@@ -56,7 +57,7 @@
   pending.push(e);flush();return e;
  }
  if(pending.length)flush();
- window.addEventListener?.('beforeunload',e=>{if(pending.length){e.preventDefault();e.returnValue=''}});
+ window.addEventListener?.('beforeunload',e=>{if(pending.length||resetRecovery.length){e.preventDefault();e.returnValue=''}});
  function rows(){
   checkEpoch();const a=stored(),old=read(OLD,[]),m=read(MOD,{});
   const legacy=Array.isArray(old)?old.map((r,i)=>({...r,id:'legacy-'+r.run+'-'+i,session:'legacy',kind:'answer',result:r.correct===true?'correct':r.correct===false?'incorrect':'',category:r.category||'',control:'legacy',context:'practice',patient:null})):[];
@@ -83,13 +84,14 @@
  function exportProfiles(){const profiles=patients();const known=new Set(profiles.map(p=>p.id));return [...profiles,...[...new Set(rows().map(e=>e.patient).filter(id=>id&&!known.has(id)))].map(id=>({id,name:'Orphan / Huerfano / Orfao: '+id,orphan:true}))]}
  function reset(){try{
   if(!checkEpoch())throw Error('Reload required after another tab reset');
+  if(pending.length){resetRecovery=[...resetRecovery,...pending];const backup=JSON.stringify(resetRecovery);sessionStorage.setItem(RESET_BACKUP,backup);if(sessionStorage.getItem(RESET_BACKUP)!==backup)throw Error('Reset backup verification failed')}
   const next=uuid();localStorage.setItem(EPOCH,next);if(currentEpoch()!==next)throw Error('Generation verification failed');epoch=next;pending=[];
   const targets=[KEY,OLD,WARN,OWN,...keys().filter(k=>k.startsWith(BACKUP+'-')||k.startsWith(SHARD)&&!k.startsWith(SHARD+next+'-'))];
   targets.forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem(OWN);
   if(targets.some(k=>localStorage.getItem(k)!==null)||sessionStorage.getItem(OWN)!==null||currentEpoch()!==next)throw Error('Reset verification failed');
-  pending=[];writeFailed=false;resetFailed=false;unrecoverable=false;readFailures.clear();quarantine.clear()
+  sessionStorage.removeItem(RESET_BACKUP);if(sessionStorage.getItem(RESET_BACKUP)!==null)throw Error('Reset recovery cleanup failed');resetRecovery=[];pending=[];writeFailed=false;resetFailed=false;unrecoverable=false;readFailures.clear();quarantine.clear()
  }catch{resetFailed=true;try{localStorage.setItem(WARN,'1')}catch{}throw Error('Journal reset failed')}}
- function canAcknowledgeWarning(){scanSources();if(stale||pending.length||resetFailed||readFailures.size||writeFailed)return false;try{return (unrecoverable||localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')&&!keys().some(k=>k.startsWith(BACKUP+'-')&&k!==OWN&&localStorage.getItem(k)==='1')}catch{return false}}
+ function canAcknowledgeWarning(){scanSources();if(stale||pending.length||resetRecovery.length||resetFailed||readFailures.size||writeFailed)return false;try{return (unrecoverable||localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')&&!keys().some(k=>k.startsWith(BACKUP+'-')&&k!==OWN&&localStorage.getItem(k)==='1')}catch{return false}}
  function acknowledgeWarning(){
   if(!canAcknowledgeWarning())return false;
   try{

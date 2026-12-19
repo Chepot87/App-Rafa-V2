@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyStore,openRepository,decode,encode,STORE_KEY} from '../core/persistence.mjs';
+const locks=()=>{let tail=Promise.resolve();return {request(name,options,fn){const result=tail.then(fn);tail=result.catch(()=>{});return result}}};
 const memory=(value=null)=>({value,getItem(){return this.value},setItem(k,v){this.value=v}});
-test('legacy migration preserves records and writes versioned checkpoint',()=>{const old={...emptyStore(),notes:{P001:['note']}};const s=memory(JSON.stringify(old)),r=openRepository(s);assert.deepEqual(r.initial.store.notes,old.notes);r.write(r.initial.store,null);assert.equal(JSON.parse(s.value).schemaVersion,3);assert.deepEqual(decode(s.value).store.notes,old.notes);});
-test('corruption is not overwritten without explicit reset',()=>{const s=memory('{broken'),r=openRepository(s);assert.equal(r.blocked,true);assert.throws(()=>r.write(emptyStore(),null));assert.equal(s.value,'{broken');r.write(emptyStore(),null,{reset:true});assert.equal(r.blocked,false);});
+test('legacy migration preserves records and writes versioned checkpoint',async()=>{const old={...emptyStore(),notes:{P001:['note']}};const s=memory(JSON.stringify(old)),r=openRepository(s,locks());assert.deepEqual(r.initial.store.notes,old.notes);await r.write(r.initial.store,null);assert.equal(JSON.parse(s.value).schemaVersion,3);assert.deepEqual(decode(s.value).store.notes,old.notes);});
+test('corruption is not overwritten without explicit reset',async()=>{const s=memory('{broken'),r=openRepository(s,locks());assert.equal(r.blocked,true);await assert.rejects(()=>r.write(emptyStore(),null));assert.equal(s.value,'{broken');await r.write(emptyStore(),null,{reset:true});assert.equal(r.blocked,false);});
 test('unknown version and malformed checkpoint rejected',()=>{assert.throws(()=>decode('{"schemaVersion":99}'));assert.throws(()=>encode(emptyStore(),{role:'pro',active:{}}));});
-test('quota error preserves previous snapshot and stale tab cannot overwrite it',()=>{const s=memory(),r=openRepository(s),other=openRepository(s);r.write(emptyStore(),null);const raw=s.value;assert.throws(()=>other.write(emptyStore(),null));s.setItem=()=>{throw Error('quota')};assert.throws(()=>r.write({...emptyStore(),notes:{P001:['new']}},null));assert.equal(s.value,raw);});
+test('quota error preserves previous snapshot and stale tab cannot overwrite it',async()=>{const s=memory(),lock=locks(),r=openRepository(s,lock),other=openRepository(s,lock);await r.write(emptyStore(),null);const raw=s.value;await assert.rejects(()=>other.write(emptyStore(),null));s.setItem=()=>{throw Error('quota')};await assert.rejects(()=>r.write({...emptyStore(),notes:{P001:['new']}},null));assert.equal(s.value,raw);});
 
 test('fresh store starts with zero profiles and zero activity summaries',()=>{const r=openRepository(memory());assert.deepEqual(r.initial.store.patients,[]);assert.deepEqual(r.initial.store.practiceRuns,[]);});
 test('v2 migration does not seed unused demo patients',()=>{const old={schemaVersion:2,resume:null,sessions:[],assignments:[],goals:{},notes:{},events:[]};const r=decode(JSON.stringify(old));assert.equal(r.store.patients.length,0);assert.equal(r.store.practiceRuns.length,0);});
@@ -19,4 +20,20 @@ test('reject malformed patient UUID, nonpositive exercise/attempt/event sequence
  for(const bad of [{...r,exercise:-1},{...r,attempt:0}])assert.throws(()=>encode({...base,sessions:[{...session,rows:[bad]}]},null),/Invalid records/);
  assert.throws(()=>encode({...base,sessions:[{...session,patient:'P002'}]},null),/Invalid patient reference/);
  assert.throws(()=>encode({...base,events:[{id:'e',runId:'r',attemptId:'a',sequence:-1}]},null),/Invalid records/);
+});
+
+test('exclusive origin lock rejects stale concurrent modular writer without silently losing the first profile',async()=>{
+ const s=memory(),lock=locks(),a=openRepository(s,lock),b=openRepository(s,lock),profile=id=>({id,name:id,age:null,goal:''});
+ const [one,two]=await Promise.allSettled([a.write({...emptyStore(),patients:[profile('P001')]},null),b.write({...emptyStore(),patients:[profile('P002')]},null)]);
+ assert.equal(one.status,'fulfilled');assert.equal(two.status,'rejected');assert.match(two.reason.message,/another tab/);
+ assert.deepEqual(decode(s.value).store.patients.map(p=>p.id),['P001']);
+ const reloaded=openRepository(s,lock);await reloaded.write({...reloaded.initial.store,patients:[...reloaded.initial.store.patients,profile('P002')]},null);
+ assert.deepEqual(decode(s.value).store.patients.map(p=>p.id),['P001','P002']);
+});
+test('missing origin lock fails closed, and write capability expires outside transaction',async()=>{
+ const s=memory(),r=openRepository(s,{});await assert.rejects(()=>r.write(emptyStore(),null),/lock unavailable/);assert.equal(s.value,null);
+ const a=openRepository(s,locks());let escaped;await a.withLock(write=>{escaped=write});assert.throws(()=>escaped(emptyStore(),null),/expired/);
+});
+test('modular write verifies stored bytes before reporting success',async()=>{
+ const s=memory(),r=openRepository(s,locks());s.setItem=()=>{};await assert.rejects(()=>r.write(emptyStore(),null),/verification failed/);assert.equal(s.value,null);
 });

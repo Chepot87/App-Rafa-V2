@@ -94,3 +94,13 @@ test('acknowledgement clears legacy warning only if no active or corrupted recor
  const local=storage(),warn='talk-play-unified-practice-v1-incomplete';local.setItem(warn,'1');const j=load(local);assert.equal(j.failed(),true);assert.equal(j.acknowledgeWarning(),true);assert.equal(j.failed(),false);
  local.setItem('talk-play-unified-practice-v1','{corrupt');local.setItem(warn,'1');assert.equal(j.acknowledgeWarning(),false);assert.equal(local.getItem(warn),'1');
 });
+
+test('failed reset preserves pending records in separate recovery backup without restoring them to the journal',()=>{
+ const l=storage(),ss=storage(),j=load(l,ss),set=l.setItem,remove=l.removeItem;let fail=true;
+ l.setItem=(k,v)=>{if(fail&&k.includes('-batch-'))throw Error('quota');set(k,v)};
+ j.append({id:'pending-reset',kind:'answer',activity:'quiz'});fail=false;
+ l.removeItem=k=>{if(k==='talk-play-unified-practice-v1')throw Error('remove failed');remove(k)};
+ assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);assert.equal(j.rows().length,0);assert.equal(j.recoverySnapshot().resetPending[0].id,'pending-reset');
+ const next=load(l,ss);assert.equal(next.rows().length,0);assert.equal(next.recoverySnapshot().resetPending[0].id,'pending-reset');assert.equal(next.canAcknowledgeWarning(),false);
+ l.removeItem=remove;next.reset();assert.equal(next.failed(),false);assert.equal(next.recoverySnapshot().resetPending.length,0);
+});
