@@ -13,7 +13,7 @@ Private development repository, inherited from App Rafa V1. V1 remains frozen. V
 - [Foundation QA](docs/qa/foundation-batch.md)
 - [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md)
 
-Foundation checks: node --test tests/app.test.cjs tests/markup.test.cjs
+Foundation checks: node scripts/verify-tests.cjs tests/markup.test.cjs
 Inventory check: node scripts/content-inventory.cjs --check
 
 ## Inherited V1 documentation (reference)
@@ -106,3 +106,7 @@ Los recursos de pantalla optimizados conservan sus originales en el repositorio.
 - QA-006: copias de pantalla reducidas, originales conservados.
 - QA-007: documentación actualizada.
 - Etiquetas de accesibilidad ES/EN/PT y aviso de reinicio de idioma; pruebas de paridad.
+
+## V2 modular QA (fictional data only)
+
+Run the full Node test suite with Node 24 and Python 3 available (Python validates XLSX XML on non-Windows systems; Windows uses PowerShell). Run node scripts/content-inventory.cjs --check as well. Edge browser checks: node scripts/qa-browser-accessibility.cjs with Playwright installed and PLAYWRIGHT_MODULE pointing to its module when needed. Gates A/B/C remain closed; no real patient data, authentication or backend. The legacy notes above describe V1, not approval for V2 clinical use.

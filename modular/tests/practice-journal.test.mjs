@@ -61,7 +61,7 @@ test('malformed records are quarantined while unaffected patients and rows remai
  local.setItem(mod,raw);local.setItem(key,JSON.stringify([null,{id:'valid-original',patient:'P001',activity:'quiz',kind:'answer',result:'correct'}]));const j=load(local);
  assert.equal(j.failed(),true);assert.ok(j.exportProfiles().some(p=>p.id==='P001'));assert.ok(j.csv('en','P001').includes('valid observation'));assert.ok(j.csv('en','P001').includes('valid-original'));assert.ok(j.csv('en','P001').includes('goal'));assert.equal(Object.values(j.workbook('en','P001'))[0][3][1],'YES');
  const q=j.recoverySnapshot();assert.equal(q.sources.length,2);assert.equal(q.sources.find(x=>x.source===mod).raw,raw);assert.equal(local.getItem(mod),raw);
- const pendingSafe=j.append({patient:'P001',activity:'quiz',kind:'answer'});assert.ok(j.rows().some(r=>r.id===pendingSafe.id));assert.equal(j.recoverySnapshot().pending.length,1);assert.ok(JSON.parse(local.getItem(key)).includes(null));
+ const pendingSafe=j.append({patient:'P001',activity:'quiz',kind:'answer'});assert.ok(j.rows().some(r=>r.id===pendingSafe.id));assert.equal(j.recoverySnapshot().pending.length,0);assert.ok(load(local).rows().some(r=>r.id===pendingSafe.id));assert.ok(JSON.parse(local.getItem(key)).includes(null));
 });
 test('invalid JSON is preserved separately and partial export never includes raw corrupt data',()=>{
  const local=storage(),key='talk-play-unified-practice-v1';local.setItem(mod,'{broken-private-fixture');local.setItem(key,JSON.stringify([{id:'safe',activity:'quiz',kind:'answer'}]));const j=load(local);
@@ -188,4 +188,51 @@ test('18A duplicate sequence and missing modern attempt identity quarantine only
  const l=storage(),e={runId:'r',attemptId:'a',context:'free-play',activityId:'vocab',categoryId:'animals',result:'Correcto',response:'dog'};
  l.setItem(mod,JSON.stringify({schemaVersion:3,practiceRuns:[{id:'r',patient:null,context:'free-play'}],events:[{...e,id:'e1',sequence:1},{...e,id:'e2',sequence:1},{...e,id:'missing'},{...e,id:'valid',attemptId:'b',sequence:2}]}));
  const j=load(l);assert.equal(j.failed(),true);assert.deepEqual(Array.from(j.rows(),r=>r.id),['valid']);assert.ok(j.recoverySnapshot().sources.some(s=>s.raw.includes('e2')));
+});
+
+test('18B reset during flush refuses success and retains interrupted row for recovery',()=>{
+ const l=storage(),a=load(l),b=load(l),write=l.setItem;let interleave=true;
+ l.setItem=(k,v)=>{if(interleave&&k.includes('-batch-')){interleave=false;b.reset()}write(k,v)};
+ assert.equal(a.append({kind:'answer',activity:'quiz',answer:'INTERRUPTED'}),null);
+ assert.equal(a.stale,true);assert.equal(b.rows().length,0);assert.ok(JSON.stringify(load(l).recoverySnapshot()).includes('INTERRUPTED'));
+});
+test('18B corrupt base is quarantined without preventing new durable journal writes',()=>{
+ const l=storage(),key='talk-play-unified-practice-v1';l.setItem(key,'{corrupt legacy');const j=load(l),e=j.append({kind:'answer',activity:'quiz',answer:'NEW DURABLE'});
+ assert.ok(e);assert.equal(j.failed(),true);assert.equal(j.recoverySnapshot().pending.length,0);assert.ok(load(l).rows().some(r=>r.id===e.id));assert.equal(l.getItem(key),'{corrupt legacy');
+});
+test('18B bounded writer batches avoid one key and full storage scan per append',()=>{
+ const l=storage(),j=load(l),key=l.key;let enumerations=0;l.key=i=>{enumerations++;return key(i)};
+ for(let i=0;i<2000;i++)assert.ok(j.append({kind:'answer',activity:'quiz',answer:String(i)}));
+ assert.ok(l.length<=40,'too many storage keys: '+l.length);assert.ok(enumerations<4000,'too many key enumerations: '+enumerations);
+ assert.equal(load(l).rows().length,2000);assert.equal(j.failed(),false);
+});
+test('18B expired pending can be acknowledged without deleting its recovery evidence',()=>{
+ const l=storage(),j=load(l),key='talk-play-unified-practice-v1-pending-orphan';
+ l.setItem(key,JSON.stringify({epoch:'initial',expiresAt:Date.now()-1,rows:[{id:'orphan-row',context:'practice',approved:false,activity:'quiz',kind:'answer',answer:'ORPHAN RECOVERY'}]}));
+ assert.equal(j.failed(),true);assert.equal(j.canAcknowledgeWarning(),true);assert.equal(j.acknowledgeWarning(),true);assert.equal(j.failed(),false);assert.equal(l.getItem(key),null);assert.ok(JSON.stringify(load(l).recoverySnapshot()).includes('ORPHAN RECOVERY'));assert.equal(j.rows().length,0);
+});
+test('18B active and malformed approvals are counted without exposing draft text or another patient',()=>{
+ const l=storage(),raw={patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'bad',patient:'P001',approved:'false',rows:[{attemptId:'a',note:'BAD DRAFT'}]},{id:'draft',patient:'P001',approved:false,rows:[{attemptId:'b',note:'DRAFT'}]},{id:'other',patient:'P002',approved:false,rows:[{attemptId:'c',note:'PRIVATE'}]}],resume:{patient:'P001',active:{runId:'active',patient:'P001',rows:[{attemptId:'d',note:'ACTIVE DRAFT'}]},attempt:{id:'e'}}};
+ l.setItem(mod,JSON.stringify(raw));const j=load(l),w=j.workbook('en','P001'),csv=j.csv('en','P001');
+ assert.equal(w.Summary[4][1],3);assert.ok(w.Summary[4].includes('Active sessions excluded'));assert.ok(csv.includes('Malformed approval attempts excluded'));assert.ok(csv.includes('Active sessions excluded'));assert.doesNotMatch(csv,/BAD DRAFT|ACTIVE DRAFT|PRIVATE/);assert.equal(j.workbook('en','P002').Summary[4][1],1);assert.equal(j.workbook('en','P001','draft').Summary[4][1],1);
+});
+
+test('18B reset after readback but before append returns preserves the interrupted batch',()=>{
+ const l=storage(),a=load(l),b=load(l),read=l.getItem;let armed=false;
+ l.setItem=((write)=> (k,v)=>{write(k,v);if(k.includes('-batch-'))armed=true})(l.setItem);
+ l.getItem=k=>{const v=read(k);if(armed&&k.includes('-batch-')){armed=false;b.reset()}return v};
+ assert.equal(a.append({kind:'answer',activity:'quiz',answer:'POSTWRITE RECOVERY'}),null);
+ assert.equal(b.rows().length,0);assert.ok(JSON.stringify(load(l).recoverySnapshot()).includes('POSTWRITE RECOVERY'));
+});
+test('18B fresh foreign pending marker blocks acknowledgement; expired marker preserves evidence',()=>{
+ const l=storage(),j=load(l),key='talk-play-unified-practice-v1-pending-live',row={id:'pending',context:'practice',approved:false,activity:'quiz',kind:'answer',answer:'LIVE'};
+ const marker={epoch:'initial',expiresAt:Date.now()+300000,rows:[row]};l.setItem(key,JSON.stringify(marker));
+ assert.equal(j.failed(),true);assert.equal(j.canAcknowledgeWarning(),false);assert.equal(j.acknowledgeWarning(),false);assert.ok(l.getItem(key));
+ l.setItem(key,JSON.stringify({...marker,expiresAt:Date.now()-1}));assert.equal(j.canAcknowledgeWarning(),true);assert.equal(j.acknowledgeWarning(),true);assert.equal(j.failed(),false);assert.equal(j.hasRecovery(),true);assert.ok(JSON.stringify(j.recoverySnapshot()).includes('LIVE'));
+});
+test('18B duplicated browser session storage never shares a writer chunk',()=>{
+ const l=storage(),sa=storage(),a=load(l,sa),sb=storage();for(let i=0;i<sa.length;i++){const k=sa.key(i);sb.setItem(k,sa.getItem(k))}
+ const b=load(l,sb);assert.equal(a.session,b.session);
+ for(let i=0;i<70;i++){assert.ok(a.append({kind:'answer',activity:'quiz',answer:'A'+i}));assert.ok(b.append({kind:'answer',activity:'quiz',answer:'B'+i}))}
+ assert.equal(load(l).rows().length,140);assert.equal(new Set(a.rows().map(r=>r.id)).size,140);assert.equal(l.length,4);assert.equal(a.failed(),false);assert.equal(b.failed(),false);
 });

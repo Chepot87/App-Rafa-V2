@@ -44,7 +44,7 @@
  window.addEventListener('pagehide',()=>saveDraft());
  window.addEventListener('beforeunload',e=>{if(noteInput?.value?.trim()&&!saveDraft()){e.preventDefault();e.returnValue=''}});
  const status=document.createElement('p');status.setAttribute('role','status');status.className='practice-export';document.querySelector('.main-content').after(status);
- function refresh(){status.textContent=J.failed()?J.labels(shellLocale())[2]:'';status.hidden=!J.failed()}
+ function refresh(){const failed=J.failed();status.textContent=failed?J.labels(shellLocale())[2]:'';status.hidden=!failed}
  function sync(){document.title='Talk and Play';const language=shellLocale();document.documentElement.lang=language;const skip=document.getElementById('skip-link');if(skip)skip.textContent=({es:'Saltar al contenido',en:'Skip to content','pt-BR':'Ir para o conte\u00fado'})[language];const content=document.querySelector('.main-content');content?.setAttribute('id','activity-content');content?.setAttribute('tabindex','-1');if(skip)skip.onclick=e=>{e.preventDefault();content?.focus?.();content?.scrollIntoView?.({block:'start'})};try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
  // Capture actual controls separately from assessed responses.
  document.addEventListener('click',e=>{
