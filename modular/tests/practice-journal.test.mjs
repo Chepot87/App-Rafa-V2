@@ -130,3 +130,19 @@ test('same journal identity with divergent content quarantines both copies; exac
  j.append({...row,answer:'second'});assert.equal(j.rows().length,0);assert.equal(j.failed(),true);assert.equal(j.canAcknowledgeWarning(),false);assert.equal(j.recoverySnapshot().identityConflicts[0].records.length,2);
  assert.equal(j.workbook('en').Summary[3][1],'YES');
 });
+
+test('original response observations join only the exact response, preserve all attempts, and survive reload',()=>{
+ const local=storage(),session=storage(),j=load(local,session);
+ const a=j.append({patient:'P001',activity:'quiz',run:'r',exercise:1,kind:'answer',result:'incorrect',answer:'dog'});
+ const b=j.append({patient:'P001',activity:'quiz',run:'r',exercise:2,kind:'answer',result:'correct',answer:'cat'});
+ const c=j.append({patient:'P002',activity:'flashcards',run:'s',exercise:1,kind:'view',stimulus:'bird'});
+ j.observe(a.id,'first note');j.observe(a.id,'second note');j.observe(c.id,'card note');
+ const next=load(local,session),rows=next.rows();assert.equal(rows.length,3);assert.equal(rows.find(r=>r.id===a.id).observation.split('\n').sort().join('|'),'first note|second note');assert.equal(rows.find(r=>r.id===b.id).observation,undefined);
+ for(const lang of ['es','en','pt-BR']){assert.ok(next.csv(lang,'P001').includes('first note'));assert.ok(!next.csv(lang,'P001').includes('card note'));assert.ok(next.csv(lang,'P002').includes('card note'));assert.equal(Object.values(next.workbook(lang,'P001'))[0].slice(7).reduce((n,r)=>n+r[2],0),2)}
+ assert.equal(next.failed(),false);assert.throws(()=>next.observe('missing','invalid'));assert.throws(()=>next.observe(a.id,' '));assert.throws(()=>next.observe(a.id,'x'.repeat(2001)));
+});
+test('forged observation for another patient or nonexistent response is quarantined and never exported',()=>{
+ const j=load(),a=j.append({patient:'P001',activity:'match',run:'r',kind:'answer',exercise:1});
+ j.append({patient:'P002',activity:'match',run:'r',session:a.session,kind:'response-observation',exercise:1,observationFor:a.id,observation:'SECRET'});
+ assert.equal(j.failed(),true);assert.doesNotMatch(j.csv('en','P001'),/SECRET/);assert.ok(j.recoverySnapshot().identityConflicts.some(c=>c.reason==='invalid-observation-reference'));
+});

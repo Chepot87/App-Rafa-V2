@@ -52,3 +52,9 @@ test('speech adapter reports synthesis exceptions without crashing',()=>{
  const item=items[0],api={speechSynthesis:{cancel(){throw Error('unavailable')},speak(){}},SpeechSynthesisUtterance:class{}};
  assert.equal(speakCatalogWord(item.id,'es',items,api),false);
 });
+
+test('annotated response and card observations are emitted in actual cumulative XLSX cells without extra rows or formulas',()=>{
+ const {journal,xlsx}=setup();const a=journal.append({activity:'quiz',kind:'answer',result:'correct',patient:'P001',answer:'dog'}),b=journal.append({activity:'flashcards',kind:'view',patient:'P001',stimulus:'cat'}),c=journal.append({activity:'quiz',kind:'answer',patient:'P002',answer:'bird'});
+ journal.observe(a.id,'=1+1');journal.observe(b.id,'card & note');journal.observe(c.id,'PRIVATE B');
+ for(const locale of ['es','en','pt-BR']){const book=journal.workbook(locale,'P001'),parts=parseZip(xlsx(book)),detail=parts['xl/worksheets/sheet2.xml'];assert.equal((detail.match(/<row r=/g)||[]).length,3);assert.match(detail,/<t xml:space="preserve">=1\+1<\/t>/);assert.match(detail,/card &amp; note/);assert.doesNotMatch(detail,/PRIVATE B|<f(?:\s|>)/);}
+});

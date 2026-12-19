@@ -82,6 +82,7 @@
  }
  if(pending.length)flush();
  window.addEventListener?.('beforeunload',e=>{if(pending.length||resetRecovery.length){e.preventDefault();e.returnValue=''}});
+ function observe(targetId,text){const observation=typeof text==="string"?text.trim():"";if(!observation||observation.length>2000)throw Error("Invalid observation");const target=rows().find(r=>r.source==="original"&&r.id===targetId&&["answer","adult-outcome","view"].includes(r.kind));if(!target||rows().filter(r=>r.source==="original"&&r.id===targetId).length!==1)throw Error("Unknown or ambiguous response identity");return append({activity:target.activity,patient:target.patient,session:target.session,run:target.run,exercise:target.exercise,step:target.step,language:target.language,context:target.context,kind:"response-observation",observationFor:target.id,observation});}
  function rows(){
   checkEpoch();const a=stored(),old=read(OLD,[]),m=read(MOD,{});
   const legacy=Array.isArray(old)?old.map((r,i)=>({...r,id:'legacy-'+r.run+'-'+i,session:'legacy',kind:'answer',result:r.correct===true?'correct':r.correct===false?'incorrect':'',category:r.category||'',control:'legacy',context:'practice',patient:null})):[];
@@ -109,7 +110,16 @@
    const first=indexed.get(key);if(canonical(first)!==canonical(row)){indexed.delete(key);conflicts.set(key,[first,row])}
   }
   identityConflicts=[...conflicts].map(([key,records])=>({key,reason:"divergent-identity",records}));
-  return [...indexed.values()].sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+  const records=[...indexed.values()],observations=records.filter(r=>r.source==="original"&&r.kind==="response-observation"),normal=records.filter(r=>!(r.source==="original"&&r.kind==="response-observation"));
+  const byTarget=new Map();
+  for(const note of observations){
+   const targets=normal.filter(r=>r.source==="original"&&r.id===note.observationFor&&["answer","adult-outcome","view"].includes(r.kind));
+   const target=targets[0],same=targets.length===1&&["patient","session","run","activity","exercise","step","context"].every(k=>(target[k]??null)===(note[k]??null));
+   if(!same||typeof note.observation!=="string"||!note.observation.trim()||note.observation.length>2000){identityConflicts.push({key:rowKey(note),reason:"invalid-observation-reference",records:[note]});continue}
+   if(!byTarget.has(target))byTarget.set(target,[]);byTarget.get(target).push(note);
+  }
+  return normal.map(r=>{const notes=byTarget.get(r);if(!notes)return r;notes.sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.id).localeCompare(String(b.id)));return {...r,observation:[r.observation,...notes.map(n=>n.observation)].filter(Boolean).join("\n"),observationIds:notes.map(n=>n.id)}}).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+
 
  }
  function patients(){const m=read(MOD,{});return Array.isArray(m?.patients)?m.patients:[]}
@@ -177,5 +187,5 @@
  }
  function download(locale,patient=null,format='xlsx',sessionId=null){const bytes=format==='csv'?csv(locale,patient,sessionId):window.makeOriginalXlsx(workbook(locale,patient,sessionId)),url=URL.createObjectURL(new Blob([bytes],{type:format==='csv'?'text/csv;charset=utf-8':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');a.href=url;a.download='Talk-and-Play-'+(patient||'unassigned')+(sessionId?'-session-'+sessionId:'-history')+'-'+new Date().toISOString().slice(0,10)+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
  window.addEventListener?.('storage',e=>{if(e.key===EPOCH||e.key===KEY||e.key===MOD||e.key===OLD||e.key===null||e.key?.startsWith(SHARD)){scanSources()}});
- window.TalkPlayJournal={append,rows,workbook,download,csv,reset,patients,exportProfiles,setCatalog,session,labels:locale=>copy[locale]||copy.es,failed,flush,recoverySnapshot,downloadRecovery,acknowledgeWarning,canAcknowledgeWarning,get stale(){checkEpoch();return stale}};
+ window.TalkPlayJournal={append,observe,rows,workbook,download,csv,reset,patients,exportProfiles,setCatalog,session,labels:locale=>copy[locale]||copy.es,failed,flush,recoverySnapshot,downloadRecovery,acknowledgeWarning,canAcknowledgeWarning,get stale(){checkEpoch();return stale}};
 })();

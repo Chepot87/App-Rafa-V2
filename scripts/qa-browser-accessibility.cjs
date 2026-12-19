@@ -87,4 +87,26 @@ await page.locator('[data-act="practiceNext"]').click();await page.waitForFuncti
 await page.locator('[data-act^="practiceAnswer:"]').first().click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.events?.length===2,storeKey);
 const versions=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.map(e=>({id:e.id,version:e.activityVersion})),storeKey);
 if(versions[0].id!==legacy.eventId||versions[0].version!==1||versions[1].version!==2)issues.push(['legacy event history changed',versions]);await check('legacy exercise replay and next-version transition');
+
+await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});
+const profiles=await page.evaluate(key=>{const a=crypto.randomUUID(),b=crypto.randomUUID();localStorage.setItem(key,JSON.stringify({schemaVersion:3,resume:null,sessions:[],assignments:[],goals:{},notes:{},events:[],practiceRuns:[],patients:[{id:a,name:'QA Notes A',age:null,goal:''},{id:b,name:'QA Notes B',age:null,goal:''}]}));return [a,b]},storeKey);
+for(const [index,activity] of ['flashcards','quiz','match','directions','expressive','actions'].entries()){
+ const lang=['es','en','pt-BR'][index%3],token='QA comment '+activity;
+ await page.goto(base+'/modular/activities.html?activity='+activity+'&lang='+lang+'&patient='+profiles[0]);
+ if(activity==='flashcards')await page.locator('button[onclick="openDefaultFlashcards()"]').click();
+ else if(activity==='quiz')await page.locator('#q-options button').first().click();
+ else if(activity==='match')await page.locator('#m-options button').first().click();
+ else if(activity==='directions'){await page.locator('button[onclick="startDirections(1)"]').click();await page.locator('#d-options button').first().click();}
+ else if(activity==='expressive'){await page.locator("button[onclick=\"startExpressive('name')\"]").click();await page.locator('#e-independent').click();}
+ else{await page.locator('#screen-actions .level-btn').first().click();await page.locator('#action-outcomes button').first().click();}
+ const input=page.locator('#response-note-input');await input.waitFor({state:'visible'});if(await page.locator('label[for="response-note-input"]').count()!==1)issues.push(['missing observation label',activity]);
+ await input.fill(token);
+ if(activity==='flashcards'){await page.locator('#fc-next-btn').click();if(await page.locator('#response-note-input').inputValue()!=='')issues.push(['draft carried to next card']);}
+ else await page.locator('#response-note-save').click();
+ const result=await page.evaluate(({patient,activity,token})=>{const j=window.TalkPlayJournal,rows=j.rows(),hit=rows.filter(r=>r.observation?.includes(token));return {matches:hit.map(r=>({patient:r.patient,activity:r.activity,kind:r.kind})),csv:j.csv('en',patient).includes(token),warning:j.failed()}},{patient:profiles[0],activity,token});
+ if(result.warning||!result.csv||result.matches.length!==1||result.matches[0].patient!==profiles[0]||result.matches[0].activity!==activity)issues.push(['wrong comment linkage',activity,result]);
+ await check('response comment '+activity+' '+lang);
+}
+await page.goto(base+'/modular/index.html');const cumulative=await page.evaluate(({a,b})=>{const j=window.TalkPlayJournal;return {a:j.csv('en',a),b:j.csv('en',b),notes:j.rows().filter(r=>r.observation?.startsWith('QA comment ')).length}}, {a:profiles[0],b:profiles[1]});
+if(cumulative.notes!==6||['flashcards','quiz','match','directions','expressive','actions'].some(k=>!cumulative.a.includes('QA comment '+k))||cumulative.b.includes('QA comment'))issues.push(['cumulative observations missing or cross-patient',cumulative.notes]);await check('cumulative comments after reload');
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});
