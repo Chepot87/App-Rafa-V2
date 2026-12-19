@@ -64,3 +64,14 @@ test('approval and sharing require actual booleans; malformed snapshots fail clo
  }
  for(const flags of [{},{approved:false,shared:false},{approved:true,shared:true}])assert.doesNotThrow(()=>encode({...base,sessions:[{...s,...flags}]},null));
 });
+
+test('18A exact duplicate records normalize without changing owners; contradictory event sequences fail closed',()=>{
+ const p={id:'P001',name:'QA',age:null,goal:''},r={exercise:1,attempt:1,offered:[],used:[],note:'',activity:'vocab',category:'Animales',target:'dog',answer:'dog',result:'Correcto',attemptId:'a'};
+ const s={id:'s',patient:p.id,category:'Animales',note:'',approved:true,rows:[r]},e={id:'e',runId:'s',attemptId:'a',sequence:1,context:'session',patient:p.id};
+ const run={id:'p',patient:p.id,game:'vocab',category:'Animales',status:'completed',completed:1,total:1,date:'2026-12-19',context:'free-play'};
+ const base={...emptyStore(),patients:[p],sessions:[s,{...s}],events:[e,{...e}],practiceRuns:[run,{...run}]};
+ const raw=JSON.stringify({...base,schemaVersion:3,resume:null});for(const decoded of [decode(raw),decode(encode(base,null))]){assert.equal(decoded.store.sessions.length,1);assert.equal(decoded.store.events.length,1);assert.equal(decoded.store.practiceRuns.length,1);}
+ assert.throws(()=>encode({...base,events:[e,{...e,id:'other'}]},null),/Duplicate event sequence/);
+ assert.throws(()=>encode({...base,practiceRuns:[{...run,context:'session'}]},null),/Invalid practice reports/);
+ assert.throws(()=>encode({...base,sessions:[s,{...s,note:'different'}]},null),/Duplicate run identity/);
+});

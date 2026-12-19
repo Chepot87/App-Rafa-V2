@@ -13,13 +13,15 @@ const validActivity=v=>['exclude','vocab'].includes(v);
 const validItem=v=>items.some(i=>i.id===v);
 const row=r=>object(r)&&Number.isInteger(r.exercise)&&r.exercise>=1&&Number.isInteger(r.attempt)&&r.attempt>=1&&strings(r.offered)&&strings(r.used)&&typeof r.note==='string'&&validActivity(r.activity)&&validCategory(r.category)&&validItem(r.target)&&(r.answer==='Sin respuesta'||validItem(r.answer))&&['Correcto','Incorrecto','Sin respuesta'].includes(r.result);
 const exercise=x=>object(x)&&Number.isInteger(x.n)&&x.n>0&&validItem(x.target)&&strings(x.options)&&x.options.every(validItem)&&x.options.includes(x.target)&&new Set(x.options).size===x.options.length;
+const canonical=v=>JSON.stringify(v,(_k,x)=>object(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+const exactDistinct=rows=>{const seen=new Set();return rows.filter(x=>{const k=canonical(x);if(seen.has(k))return false;seen.add(k);return true})};
 export function validateStore(s){
  if(!object(s)||!Array.isArray(s.sessions)||!Array.isArray(s.assignments)||!Array.isArray(s.events)||!mapOfStrings(s.goals)||!mapOfStrings(s.notes)||!Array.isArray(s.patients)||!Array.isArray(s.practiceRuns))throw Error('Invalid store');
  if(!s.sessions.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&validApproval(x)&&typeof x.note==='string'&&Array.isArray(x.rows)&&x.rows.every(row))||!s.assignments.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category))||!s.events.every(x=>object(x)&&id(x.id)&&id(x.runId)&&id(x.attemptId)&&Number.isInteger(x.sequence)&&x.sequence>=1))throw Error('Invalid records');
  if(!s.patients.every(x=>object(x)&&validPatient(x.id)&&typeof x.name==='string'&&x.name.length>0&&x.name.length<=60&&(x.age===null||Number.isInteger(x.age)&&x.age>=0&&x.age<=120))||new Set(s.patients.map(x=>x.id)).size!==s.patients.length)throw Error('Invalid profiles');
- if(!s.practiceRuns.every(x=>object(x)&&id(x.id)&&['flash','vocab','exclude','match'].includes(x.game)&&validCategory(x.category)&&['completed','partial'].includes(x.status)&&Number.isInteger(x.completed)&&x.completed>=0&&Number.isInteger(x.total)&&x.total>=x.completed&&id(x.date)))throw Error('Invalid practice reports');
+ if(!s.practiceRuns.every(x=>object(x)&&id(x.id)&&['flash','vocab','exclude','match'].includes(x.game)&&validCategory(x.category)&&['completed','partial'].includes(x.status)&&Number.isInteger(x.completed)&&x.completed>=0&&Number.isInteger(x.total)&&x.total>=x.completed&&id(x.date)&&(x.context===undefined||['practice','free-play','home-practice'].includes(x.context))))throw Error('Invalid practice reports');
  const patientIds=new Set(s.patients.map(p=>p.id));if(s.sessions.some(x=>!patientIds.has(x.patient))||s.assignments.some(x=>!patientIds.has(x.patient))||s.practiceRuns.some(x=>x.patient!=null&&!patientIds.has(x.patient)))throw Error('Invalid patient reference');
- return s;
+ return {...s,sessions:exactDistinct(s.sessions),practiceRuns:exactDistinct(s.practiceRuns),events:exactDistinct(s.events)};
 }
 export function validateResume(r){
  if(r===null)return null;
@@ -43,6 +45,7 @@ function validateIdentity(store,resume){
  if(resume?.homeTask){const t=resume.homeTask,patient=t.patient??null,context=t.assignment?'home-practice':'free-play';if(patient!==null&&!profiles.has(patient))throw Error('Invalid practice patient identity');if(t.assignment&&!store.assignments.some(a=>a.id===t.assignment&&a.patient===patient))throw Error('Invalid practice assignment identity');const existing=owners.get(t.runId);if(existing){if(existing.context==='session'||existing.patient!==patient||!['practice',context].includes(existing.context))throw Error('Duplicate run identity')}else add(t.runId,patient,context)}
  const unique=(arr,label)=>{const ids=arr.map(x=>x.id);if(new Set(ids).size!==ids.length)throw Error('Duplicate '+label+' identity')};
  unique(store.assignments,'assignment');unique(store.events,'event');
+ const sequences=store.events.map(e=>JSON.stringify([e.runId,e.attemptId,e.sequence]));if(new Set(sequences).size!==sequences.length)throw Error('Duplicate event sequence');
  for(const a of store.assignments){const session=store.sessions.find(s=>s.id===a.session);if(!session||session.patient!==a.patient)throw Error('Invalid assignment session identity')}
  for(const e of store.events){const owner=owners.get(e.runId);if(!owner)throw Error('Orphan event run');if(owner.context==='session'?e.context!=='session'||!owner.attempts.has(e.attemptId):!['home-practice','free-play'].includes(e.context)||owner.context!=='practice'&&owner.context!==e.context)throw Error('Invalid event context or attempt');if(Object.hasOwn(e,'patient')&&(e.patient??null)!==owner.patient)throw Error('Invalid event patient identity')}
  return {store,resume};

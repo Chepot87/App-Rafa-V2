@@ -15,7 +15,7 @@ test('storage failure keeps current events available for export and reports fail
 test('category grouping excludes quiz from main category, separates scenes, no detail duplication',()=>{const j=load();j.append({activity:'quiz',kind:'answer',category:'Animales',result:'correct',expectedId:'frutas-manzana'});j.append({activity:'match',kind:'answer',category:'Animals',result:'incorrect'});j.append({activity:'expressive',kind:'adult-outcome',category:'Animais',result:'cue'});j.append({activity:'actions',kind:'adult-outcome',category:'Kitchen',result:'model'});j.append({activity:'flashcards',kind:'view',category:'frutas'});const w=j.workbook('es');assert.equal(w['Resumen por categoria'].slice(1).reduce((n,r)=>n+r[3],0),2);assert.ok(w['Resumen por categoria'].some(r=>r[1]==='Intruso (exclusion)'));assert.ok(w['Resumen por categoria'].some(r=>r[1]==='Kitchen'));assert.equal(w['Todos los registros'].length,5);});
 test('patient isolation, approval, clinical and practice totals separate, CSV safe',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'r1',activity:'vocab',categoryId:'animals',result:'Correcto',note:'=1+1'}]},{id:'s2',patient:'P002',approved:true,rows:[{attemptId:'r2',activity:'vocab',result:'Correcto'}]},{id:'s3',patient:'P001',approved:false,rows:[{attemptId:'r3',activity:'vocab',result:'Correcto',note:'SECRET'}]}],practiceRuns:[{id:'p1',patient:'P001'}],events:[{id:'e1',runId:'p1',context:'home-practice',activityId:'vocab',result:'Incorrecto'}]}));const j=load(local);j.append({patient:'P001',activity:'match',kind:'answer',result:'correct'});j.append({activity:'match',kind:'answer',result:'correct'});const w=Object.values(j.workbook('es','P001'));assert.equal(w[1].length,4);assert.equal(w[0][4][1],1);assert.equal(w[0].slice(7).reduce((n,r)=>n+r[2],0),3);assert.equal(new Set(w[0].slice(7).map(r=>r[0])).size,2);assert.ok(!JSON.stringify(w).includes('SECRET'));assert.ok(j.csv('es','P001').includes("'=1+1"));assert.equal(Object.values(j.workbook('es','P002'))[1].length,2);assert.equal(Object.values(j.workbook())[1].length,2);assert.throws(()=>j.workbook('es','unknown'));});
 test('reset clears journal and legacy and corrupted store warns',()=>{const local=storage();local.setItem('talk-play-unified-practice-v1','broken');const j=load(local);j.rows();assert.equal(j.failed(),true);j.reset();assert.equal(j.failed(),false);assert.equal(j.rows().length,0)});
-test('same ID across sources and patients is preserved, orphan is exportable',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Correcto'}]},{id:'s2',patient:'P002',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Incorrecto'}]}]}));const j=load(local);j.append({id:'collision',patient:'P001',activity:'match',kind:'answer',result:'correct'});j.append({id:'collision',patient:'orphan',activity:'match',kind:'answer'});assert.equal(j.rows().length,4);assert.equal(Object.values(j.workbook('es','P001'))[1].length,3);assert.equal(Object.values(j.workbook('es','P002'))[1].length,2);assert.ok(j.exportProfiles().find(p=>p.id==='orphan').orphan);assert.equal(Object.values(j.workbook('es','orphan'))[0][1][3],'QUARANTINE')});
+test('same ID across trusted sources and patients is preserved, unknown patient is quarantined',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Correcto'}]},{id:'s2',patient:'P002',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Incorrecto'}]}]}));local.setItem('talk-play-unified-practice-v1',JSON.stringify([{id:'collision',patient:'P001',activity:'match',kind:'answer',result:'correct'},{id:'collision',patient:'P003',activity:'match',kind:'answer',answer:'orphan'}]));const j=load(local);assert.equal(j.rows().length,3);assert.equal(Object.values(j.workbook('es','P001'))[1].length,3);assert.equal(Object.values(j.workbook('es','P002'))[1].length,2);assert.ok(!j.exportProfiles().find(p=>p.id==='P003'));assert.throws(()=>j.workbook('es','P003'));assert.ok(j.failed());assert.ok(JSON.stringify(j.recoverySnapshot()).includes('orphan'))});
 test('session export excludes other sessions and practice; unknown is not no-response',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'r1',activity:'vocab',result:'unexpected'}]},{id:'s2',patient:'P001',approved:true,rows:[{attemptId:'r2',activity:'vocab',result:'Correcto'}]}]}));const j=load(local);j.append({patient:'P001',activity:'match',kind:'answer',result:'correct'});const w=j.workbook('en','P001','s1'),detail=rowsByHeader(w['All records']),summary=w.Summary;assert.equal(detail.length,1);assert.equal(detail[0].Result,'Unknown');assert.equal(totals(summary,'No response'),0);const head=summary.find(r=>r.includes('% pending Rafa validation'));assert.equal(summary[summary.indexOf(head)+1][column(head,'% pending Rafa validation')],'');assert.equal(totals(summary,'Unknown result'),1)});
 test('quota recovery survives reload in same tab and clears own warning on retry',()=>{
  const local=storage(),session=storage(),set=local.setItem;let blocked=true;local.setItem=(k,v)=>{if(blocked&&k.startsWith('talk-play-unified-practice-v1-batch-'))throw Error('quota');set(k,v)};
@@ -61,7 +61,7 @@ test('malformed records are quarantined while unaffected patients and rows remai
  local.setItem(mod,raw);local.setItem(key,JSON.stringify([null,{id:'valid-original',patient:'P001',activity:'quiz',kind:'answer',result:'correct'}]));const j=load(local);
  assert.equal(j.failed(),true);assert.ok(j.exportProfiles().some(p=>p.id==='P001'));assert.ok(j.csv('en','P001').includes('valid observation'));assert.ok(j.csv('en','P001').includes('valid-original'));assert.ok(j.csv('en','P001').includes('goal'));assert.equal(Object.values(j.workbook('en','P001'))[0][3][1],'YES');
  const q=j.recoverySnapshot();assert.equal(q.sources.length,2);assert.equal(q.sources.find(x=>x.source===mod).raw,raw);assert.equal(local.getItem(mod),raw);
- j.append({id:'pending-safe',patient:'P001',activity:'quiz',kind:'answer'});assert.ok(j.rows().some(r=>r.id==='pending-safe'));assert.equal(j.recoverySnapshot().pending.length,1);assert.ok(JSON.parse(local.getItem(key)).includes(null));
+ const pendingSafe=j.append({patient:'P001',activity:'quiz',kind:'answer'});assert.ok(j.rows().some(r=>r.id===pendingSafe.id));assert.equal(j.recoverySnapshot().pending.length,1);assert.ok(JSON.parse(local.getItem(key)).includes(null));
 });
 test('invalid JSON is preserved separately and partial export never includes raw corrupt data',()=>{
  const local=storage(),key='talk-play-unified-practice-v1';local.setItem(mod,'{broken-private-fixture');local.setItem(key,JSON.stringify([{id:'safe',activity:'quiz',kind:'answer'}]));const j=load(local);
@@ -76,14 +76,14 @@ test('journal reset verifies that storage actually removed the requested keys',(
 
 test('interleaved tab appends use independent batches instead of overwriting a shared array',()=>{
  const local=storage(),a=load(local),b=load(local),write=local.setItem;let interleave=true;
- local.setItem=(k,v)=>{if(interleave&&k.includes('-batch-')){interleave=false;b.append({id:'B',kind:'answer',activity:'quiz'})}write(k,v)};
- a.append({id:'A',kind:'answer',activity:'quiz'});assert.deepEqual(Array.from(a.rows(),r=>r.id).sort(),['A','B']);assert.equal(a.failed(),false);assert.equal(b.failed(),false);
+ local.setItem=(k,v)=>{if(interleave&&k.includes('-batch-')){interleave=false;b.append({answer:'B',kind:'answer',activity:'quiz'})}write(k,v)};
+ a.append({answer:'A',kind:'answer',activity:'quiz'});assert.deepEqual(Array.from(a.rows(),r=>r.answer).sort(),['A','B']);assert.equal(new Set(a.rows().map(r=>r.id)).size,2);assert.equal(a.failed(),false);assert.equal(b.failed(),false);
 });
 test('reset generation rejects stale tab writes and stale same-tab pending recovery',()=>{
  const local=storage(),session=storage(),other=storage(),a=load(local,session),b=load(local,other),write=local.setItem;
- a.append({id:'old',activity:'quiz',kind:'answer'});local.setItem=(k,v)=>{if(k.includes('-batch-'))throw Error('quota');write(k,v)};b.append({id:'old-pending',activity:'quiz',kind:'answer'});assert.ok(b.rows().some(r=>r.id==='old-pending'));
+ a.append({id:'old',activity:'quiz',kind:'answer'});local.setItem=(k,v)=>{if(k.includes('-batch-'))throw Error('quota');write(k,v)};const oldPending=b.append({activity:'quiz',kind:'answer'});assert.ok(b.rows().some(r=>r.id===oldPending.id));
  local.setItem=write;a.reset();assert.equal(a.rows().length,0);assert.equal(b.append({id:'stale',activity:'quiz',kind:'answer'}),null);assert.equal(b.stale,true);assert.equal(b.rows().length,0);
- const c=load(local,other);assert.equal(c.rows().length,0);c.append({id:'fresh',activity:'quiz',kind:'answer'});assert.deepEqual(Array.from(a.rows(),r=>r.id),['fresh']);
+ const c=load(local,other);assert.equal(c.rows().length,0);const fresh=c.append({activity:'quiz',kind:'answer'});assert.deepEqual(Array.from(a.rows(),r=>r.id),[fresh.id]);
 });
 test('reset during append cannot resurrect an old generation batch',()=>{
  const local=storage(),a=load(local),b=load(local),write=local.setItem;let interleave=true;
@@ -98,10 +98,10 @@ test('acknowledgement clears legacy warning only if no active or corrupted recor
 test('failed reset preserves pending records in separate recovery backup without restoring them to the journal',()=>{
  const l=storage(),ss=storage(),j=load(l,ss),set=l.setItem,remove=l.removeItem;let fail=true;
  l.setItem=(k,v)=>{if(fail&&k.includes('-batch-'))throw Error('quota');set(k,v)};
- j.append({id:'pending-reset',kind:'answer',activity:'quiz'});fail=false;
+ const pendingReset=j.append({kind:'answer',activity:'quiz'});fail=false;
  l.removeItem=k=>{if(k==='talk-play-unified-practice-v1')throw Error('remove failed');remove(k)};
- assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);assert.equal(j.rows().length,0);assert.equal(j.recoverySnapshot().resetPending[0].id,'pending-reset');
- const next=load(l,ss);assert.equal(next.rows().length,0);assert.equal(next.recoverySnapshot().resetPending[0].id,'pending-reset');assert.equal(next.canAcknowledgeWarning(),false);
+ assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);assert.equal(j.rows().length,0);assert.equal(j.recoverySnapshot().resetPending[0].id,pendingReset.id);
+ const next=load(l,ss);assert.equal(next.rows().length,0);assert.equal(next.recoverySnapshot().resetPending[0].id,pendingReset.id);assert.equal(next.canAcknowledgeWarning(),false);
  l.removeItem=remove;next.reset();assert.equal(next.failed(),false);assert.equal(next.recoverySnapshot().resetPending.length,0);
 });
 
@@ -125,14 +125,14 @@ test('cross-context and explicitly mismatched or orphan events are excluded from
  assert.ok(j.csv('en','P002').includes('valid'));assert.ok(j.csv('en','P001').includes('safe'));
 });
 test('same journal identity with divergent content quarantines both copies; exact retries collapse',()=>{
- const local=storage(),j=load(local),row={id:'same',patient:'P001',session:'s',run:'r',date:'2026-12-19T00:00:00Z',activity:'quiz',kind:'answer',answer:'first'};
- j.append(row);j.append({...row});assert.equal(j.rows().length,1);assert.equal(j.failed(),false);
- j.append({...row,answer:'second'});assert.equal(j.rows().length,0);assert.equal(j.failed(),true);assert.equal(j.canAcknowledgeWarning(),false);assert.equal(j.recoverySnapshot().identityConflicts[0].records.length,2);
+ const local=storage(),key='talk-play-unified-practice-v1',row={id:'same',patient:'P001',session:'s',run:'r',date:'2026-12-19T00:00:00Z',activity:'quiz',kind:'answer',answer:'first'};local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}]}));const j=load(local);
+ local.setItem(key,JSON.stringify([row,{...row}]));assert.equal(j.rows().length,1);assert.equal(j.failed(),false);
+ local.setItem(key,JSON.stringify([row,{...row,answer:'second'}]));assert.equal(j.rows().length,0);assert.equal(j.failed(),true);assert.equal(j.canAcknowledgeWarning(),false);assert.equal(j.recoverySnapshot().identityConflicts[0].records.length,2);
  assert.equal(j.workbook('en').Summary[3][1],'YES');
 });
 
 test('original response observations join only the exact response, preserve all attempts, and survive reload',()=>{
- const local=storage(),session=storage(),j=load(local,session);
+ const local=storage(),session=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}]}));const j=load(local,session);
  const a=j.append({patient:'P001',activity:'quiz',run:'r',exercise:1,kind:'answer',result:'incorrect',answer:'dog'});
  const b=j.append({patient:'P001',activity:'quiz',run:'r',exercise:2,kind:'answer',result:'correct',answer:'cat'});
  const c=j.append({patient:'P002',activity:'flashcards',run:'s',exercise:1,kind:'view',stimulus:'bird'});
@@ -142,17 +142,17 @@ test('original response observations join only the exact response, preserve all 
  assert.equal(next.failed(),false);assert.throws(()=>next.observe('missing','invalid'));assert.throws(()=>next.observe(a.id,' '));assert.throws(()=>next.observe(a.id,'x'.repeat(2001)));
 });
 test('forged observation for another patient or nonexistent response is quarantined and never exported',()=>{
- const j=load(),a=j.append({patient:'P001',activity:'match',run:'r',kind:'answer',exercise:1});
+ const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}]}));const j=load(local),a=j.append({patient:'P001',activity:'match',run:'r',kind:'answer',exercise:1});
  j.append({patient:'P002',activity:'match',run:'r',session:a.session,kind:'response-observation',exercise:1,observationFor:a.id,observation:'SECRET'});
  assert.equal(j.failed(),true);assert.doesNotMatch(j.csv('en','P001'),/SECRET/);assert.ok(j.recoverySnapshot().identityConflicts.some(c=>c.reason==='invalid-observation-reference'));
 });
 
 test('export localizes known category, mode, support, type, result and source values while preserving codes and notes',()=>{
  const local=storage(),patient='P001';local.setItem(mod,JSON.stringify({patients:[{id:patient,name:'QA'}],sessions:[{id:'s',patient,approved:true,activity:'vocab',rows:[{attemptId:'a',activity:'vocab',category:'Animales',result:'Correcto',used:['T\u00e1ctil','Gesto'],offered:['Auditiva','Visual'],mode:'Espont\u00e1neo',note:'Original nota n\u00e3o traduzida',answer:'dog',target:'dog',options:['dog','cat']}]}]}));
- const j=load(local);j.append({id:'orig',patient,activity:'quiz',category:'Frutas',kind:'answer',result:'incorrect',answer:'Perro',answerId:'animales-perro',support:'retry'});j.append({id:'unrecognized',patient,activity:'match',kind:'control',category:'Unmapped label',result:'custom-status',mode:'custom-mode'});
+ const j=load(local);const original=j.append({patient,activity:'quiz',category:'Frutas',kind:'answer',result:'incorrect',answer:'Perro',answerId:'animales-perro',support:'retry'});const unrecognized=j.append({patient,activity:'match',kind:'control',category:'Unmapped label',result:'custom-status',mode:'custom-mode'});
  const cases={es:['Animales','Respuesta','Correcto','T\u00e1ctil, Gesto','Espont\u00e1neo','Intento profesional','Auditiva, Visual','Frutas','Perro','Reintento'],en:['Animals','Answer','Correct','Tactile, Gesture','Spontaneous','Professional attempt','Auditory, Visual','Fruits','Dog','Retry'],'pt-BR':['Animais','Resposta','Correto','T\u00e1til, Gesto','Espont\u00e2neo','Tentativa profissional','Auditiva, Visual','Frutas','Cachorro','Nova tentativa']};
  for(const [lang,expected] of Object.entries(cases)){
- const [summary,detail]=Object.values(j.workbook(lang,patient)),r=detail.find(r=>r[22]==='a'),orig=detail.find(r=>r[22]==='orig'),unknown=detail.find(r=>r[22]==='unrecognized');
+ const [summary,detail]=Object.values(j.workbook(lang,patient)),r=detail.find(r=>r[22]==='a'),orig=detail.find(r=>r[22]===original.id),unknown=detail.find(r=>r[22]===unrecognized.id);
  assert.deepEqual([r[11],r[12],r[16],r[17],r[24],r[27],r[28],orig[11],orig[14],orig[17]],expected);assert.deepEqual(Array.from(r.slice(35)),['answer','correct','session-attempt']);assert.equal(r[25],'Original nota n\u00e3o traduzida');assert.equal(r[20],'dog');assert.equal(unknown[11],'Unmapped label');assert.equal(unknown[16],'custom-status');assert.equal(unknown[24],'custom-mode');assert.equal(summary.slice(7).reduce((n,x)=>n+x[2],0),2);
  }
 });
@@ -165,4 +165,27 @@ test('malformed approval is quarantined without exporting its notes, selections,
  assert.equal(j.failed(),true);for(const lang of ['es','en','pt-BR']){assert.doesNotMatch(j.csv(lang,'P001'),/SECRET_/);assert.doesNotMatch(JSON.stringify(j.workbook(lang,'P001')),/SECRET_/);assert.match(j.csv(lang,'P001'),/SAFE_NOTE/)}
  assert.ok(j.recoverySnapshot().sources.some(s=>s.raw.includes('SECRET_ROW')));assert.equal(local.getItem(mod),JSON.stringify(raw));
  }
+});
+
+test('18A original source cannot create professional records or unknown-patient exports',()=>{
+ const l=storage();l.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}]}));const j=load(l),row=j.append({id:'forged',source:'session-attempt',patient:'P001',context:'session',approved:true,kind:'answer',activity:'quiz',answer:'VALID PRACTICE'});
+ assert.notEqual(row.id,'forged');assert.equal(row.context,'practice');assert.equal(row.approved,false);assert.equal(j.append({patient:'missing',kind:'answer',answer:'UNKNOWN'}),null);
+ l.setItem('talk-play-unified-practice-v1',JSON.stringify([{id:'forged-raw',patient:'P001',context:'session',approved:true,kind:'answer',answer:'FORGED PROFESSIONAL'},{id:'orphan',patient:'missing',kind:'answer',answer:'UNKNOWN RAW'}]));
+ assert.equal(j.failed(),true);assert.doesNotMatch(j.csv('en','P001'),/FORGED PROFESSIONAL|UNKNOWN RAW/);assert.doesNotMatch(j.csv('en',null),/UNKNOWN RAW/);assert.throws(()=>j.workbook('en','missing'));assert.ok(JSON.stringify(j.recoverySnapshot()).includes('UNKNOWN RAW'));
+ assert.ok(j.rows().some(r=>r.id===row.id&&r.source==='original'&&r.context==='practice'&&r.approved===false));
+});
+test('18A practice A-B-A preserves every selection but only one unadjudicated attempt',()=>{
+ const l=storage(),base={id:'r',patient:'P001',context:'free-play'},event={runId:'r',attemptId:'a',context:'free-play',patient:'P001',activityId:'vocab',categoryId:'animals',target:'dog',timestamp:'2026-12-19T12:00:00Z'};
+ l.setItem(mod,JSON.stringify({schemaVersion:3,patients:[{id:'P001',name:'A'}],practiceRuns:[base],events:[{...event,id:'e1',sequence:1,response:'cat',result:'Incorrecto'},{...event,id:'e2',sequence:2,response:'dog',result:'Correcto'},{...event,id:'e3',sequence:3,response:'cat',result:'Incorrecto'}]}));const j=load(l),w=j.workbook('en','P001');
+ assert.equal(j.failed(),false);assert.equal(totals(w.Summary,'Attempts'),1);assert.equal(totals(w.Summary,'Correct'),0);assert.equal(totals(w.Summary,'Incorrect'),0);assert.equal(totals(w.Summary,'Unknown result'),1);const d=rowsByHeader(w['All records']);assert.equal(d.filter(r=>r['Type code']==='selection-event').length,3);assert.equal(d.filter(r=>r['Type code']==='answer').length,1);assert.ok(d.some(r=>r['Event ID']==='e3'));
+});
+test('18A exact duplicate runs and events collapse; malformed practice context does not erase valid sessions',()=>{
+ const l=storage(),s={id:'s',patient:'P001',approved:true,rows:[{attemptId:'a',activity:'vocab',result:'Correcto',note:'SAFE SESSION'}]},e={id:'e',runId:'s',attemptId:'a',context:'session',response:'dog',result:'Correcto'},p={id:'p',patient:'P001',context:'session'},bad={id:'bad',runId:'p',attemptId:'x',context:'session',response:'BAD RUN'};
+ l.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}],sessions:[s,{...s}],practiceRuns:[p],events:[e,{...e},bad]}));const j=load(l),w=j.workbook('en','P001');assert.equal(j.failed(),true);assert.match(j.csv('en','P001'),/SAFE SESSION/);assert.doesNotMatch(j.csv('en','P001'),/BAD RUN/);assert.equal(totals(w.Summary,'Attempts'),1);assert.equal(j.rows().filter(r=>r.id==='e').length,1);
+});
+
+test('18A duplicate sequence and missing modern attempt identity quarantine only conflicting events',()=>{
+ const l=storage(),e={runId:'r',attemptId:'a',context:'free-play',activityId:'vocab',categoryId:'animals',result:'Correcto',response:'dog'};
+ l.setItem(mod,JSON.stringify({schemaVersion:3,practiceRuns:[{id:'r',patient:null,context:'free-play'}],events:[{...e,id:'e1',sequence:1},{...e,id:'e2',sequence:1},{...e,id:'missing'},{...e,id:'valid',attemptId:'b',sequence:2}]}));
+ const j=load(l);assert.equal(j.failed(),true);assert.deepEqual(Array.from(j.rows(),r=>r.id),['valid']);assert.ok(j.recoverySnapshot().sources.some(s=>s.raw.includes('e2')));
 });

@@ -26,13 +26,13 @@ for(const lang of ['es','en','pt-BR']){
 
 await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorage.clear();sessionStorage.clear()});await page.reload();await page.locator('[data-act="role:pro"]').click();
 const other=await page.context().newPage();await other.goto(base+'/modular/index.html');await other.locator('[data-act="role:pro"]').click();
-await Promise.all([page.evaluate(()=>window.TalkPlayJournal.append({id:'tab-a',activity:'quiz',kind:'answer'})),other.evaluate(()=>window.TalkPlayJournal.append({id:'tab-b',activity:'quiz',kind:'answer'}))]);
-const ids=await page.evaluate(()=>window.TalkPlayJournal.rows().map(r=>r.id).sort());if(JSON.stringify(ids)!=='["tab-a","tab-b"]')issues.push(['concurrent journal rows',ids]);
+await Promise.all([page.evaluate(()=>window.TalkPlayJournal.append({answer:'tab-a',activity:'quiz',kind:'answer'})),other.evaluate(()=>window.TalkPlayJournal.append({answer:'tab-b',activity:'quiz',kind:'answer'}))]);
+const ids=await page.evaluate(()=>window.TalkPlayJournal.rows().map(r=>r.answer).sort());if(JSON.stringify(ids)!=='["tab-a","tab-b"]')issues.push(['concurrent journal rows',ids]);
 await page.evaluate(()=>window.TalkPlayJournal.reset());
 await other.locator('#storage-reload').waitFor({state:'visible',timeout:5000});
 const rejected=await other.evaluate(()=>window.TalkPlayJournal.append({id:'stale-tab',activity:'quiz',kind:'answer'}));if(rejected!==null)issues.push(['stale tab accepted a journal append']);
 if(await page.evaluate(()=>window.TalkPlayJournal.rows().length)!==0)issues.push(['reset resurrected rows']);
-await other.reload();await other.locator('[data-act="role:pro"]').click();await other.evaluate(()=>window.TalkPlayJournal.append({id:'fresh-tab',activity:'quiz',kind:'answer'}));const fresh=await page.evaluate(()=>window.TalkPlayJournal.rows().map(r=>r.id));if(JSON.stringify(fresh)!=='["fresh-tab"]')issues.push(['reloaded tab unable to save',fresh]);
+await other.reload();await other.locator('[data-act="role:pro"]').click();await other.evaluate(()=>window.TalkPlayJournal.append({answer:'fresh-tab',activity:'quiz',kind:'answer'}));const fresh=await page.evaluate(()=>window.TalkPlayJournal.rows().map(r=>r.answer));if(JSON.stringify(fresh)!=='["fresh-tab"]')issues.push(['reloaded tab unable to save',fresh]);
 await other.close();await check('cross-tab append and reset');
 await page.evaluate(()=>localStorage.setItem('talk-play-unified-practice-v1-incomplete','1'));await page.reload();await page.locator('[data-act="role:pro"]').click();await page.locator('nav [data-act="go:patients"]').waitFor({state:'visible'});if(!await page.locator('#storage-ack').isVisible())issues.push(['legacy warning acknowledgement unavailable']);else{await page.evaluate(()=>{window.confirm=()=>true});await page.locator('#storage-ack').click();if(await page.evaluate(()=>window.TalkPlayJournal.failed()))issues.push(['acknowledged warning still active'])}await check('legacy warning acknowledgement');
 
@@ -174,4 +174,12 @@ await answer(choices.right).click();await page.waitForFunction(key=>JSON.parse(l
 const results=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).events.map(e=>e.result),storeKey);
 if(JSON.stringify(results)!==JSON.stringify(['Incorrecto','Correcto']))issues.push(['legitimate retry lost',results]);
 await check('practice repeat suppression and legitimate retry');
+
+await answer(choices.wrong).click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.events?.length===3,storeKey);
+const exported=await page.evaluate(()=>{const j=window.TalkPlayJournal,book=j.workbook('en',null),detail=book['All records'].slice(1),summary=book.Summary.slice(7);return {selections:detail.filter(r=>r[35]==='selection-event').length,attempts:summary.reduce((a,r)=>a+r[2],0),correct:summary.reduce((a,r)=>a+r[3],0),wrong:summary.reduce((a,r)=>a+r[4],0),unknown:summary.reduce((a,r)=>a+r[9],0),failed:j.failed()}});
+if(JSON.stringify(exported)!==JSON.stringify({selections:3,attempts:1,correct:0,wrong:0,unknown:1,failed:false}))issues.push(['practice A-B-A export counts',exported]);
+await check('practice A-B-A journal retains all selections without inflating attempts');
+const guard=await page.evaluate(()=>{const j=window.TalkPlayJournal,r=j.append({id:'fake',context:'session',approved:true,source:'session-attempt',kind:'answer',activity:'quiz',answer:'QA forged flags'}),unknown=j.append({patient:'P003',activity:'quiz',kind:'answer',answer:'QA unknown patient'});return {id:r?.id!=='fake',context:r?.context,approved:r?.approved,source:j.rows().find(e=>e.id===r?.id)?.source,unknown:unknown===null,sessionLeak:j.rows().some(e=>e.answer==='QA forged flags'&&e.context==='session')}});
+if(JSON.stringify(guard)!==JSON.stringify({id:true,context:'practice',approved:false,source:'original',unknown:true,sessionLeak:false}))issues.push(['original source boundary',guard]);
+await check('original source approval and patient boundary');
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});

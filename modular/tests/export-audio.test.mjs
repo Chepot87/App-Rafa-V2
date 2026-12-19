@@ -54,7 +54,12 @@ test('speech adapter reports synthesis exceptions without crashing',()=>{
 });
 
 test('annotated response and card observations are emitted in actual cumulative XLSX cells without extra rows or formulas',()=>{
- const {journal,xlsx}=setup();const a=journal.append({activity:'quiz',kind:'answer',result:'correct',patient:'P001',answer:'dog'}),b=journal.append({activity:'flashcards',kind:'view',patient:'P001',stimulus:'cat'}),c=journal.append({activity:'quiz',kind:'answer',patient:'P002',answer:'bird'});
+ const {journal,xlsx,storage}=setup();storage.setItem('talk-play-modular-preview-v2-full-catalog',JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}]}));const a=journal.append({activity:'quiz',kind:'answer',result:'correct',patient:'P001',answer:'dog'}),b=journal.append({activity:'flashcards',kind:'view',patient:'P001',stimulus:'cat'}),c=journal.append({activity:'quiz',kind:'answer',patient:'P002',answer:'bird'});
  journal.observe(a.id,'=1+1');journal.observe(b.id,'card & note');journal.observe(c.id,'PRIVATE B');
  for(const locale of ['es','en','pt-BR']){const book=journal.workbook(locale,'P001'),parts=parseZip(xlsx(book)),detail=parts['xl/worksheets/sheet2.xml'];assert.equal((detail.match(/<row r=/g)||[]).length,3);assert.match(detail,/<t xml:space="preserve">=1\+1<\/t>/);assert.match(detail,/card &amp; note/);assert.doesNotMatch(detail,/PRIVATE B|<f(?:\s|>)/);}
+});
+
+test('18A XLSX sanitizes XML-invalid code points and nonfinite numbers without damaging valid Unicode or formulas',()=>{
+ const {xlsx}=setup(),parts=parseZip(xlsx({Summary:[['ok\uFFFE\uFFFF\u0000\uD800😀 & <',Infinity,-Infinity,NaN,123,'=1+1']]})),xml=parts['xl/worksheets/sheet1.xml'];
+ assert.doesNotMatch(xml,/[\uFFFE\uFFFF\u0000]|<v>(?:Infinity|-Infinity|NaN)<\/v>|<f(?:\s|>)/);assert.match(xml,/ok.* &amp; &lt;/);assert.match(xml,/<v>123<\/v>/);assert.match(xml,/=1\+1/);
 });
