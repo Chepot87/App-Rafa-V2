@@ -75,3 +75,11 @@ test('18A exact duplicate records normalize without changing owners; contradicto
  assert.throws(()=>encode({...base,practiceRuns:[{...run,context:'session'}]},null),/Invalid practice reports/);
  assert.throws(()=>encode({...base,sessions:[s,{...s,note:'different'}]},null),/Duplicate run identity/);
 });
+
+test('18C editing a demo profile preserves patient ID, sessions, goals, notes and assignment ownership',async()=>{
+ const patient={id:'P001',name:'Before',age:0,goal:'Initial'},other={id:'P002',name:'Other',age:null,goal:''};
+ const initial={...emptyStore(),patients:[patient,other],sessions:[{id:'s',patient:'P001',category:'Animales',note:'Reviewed sample',rows:[],approved:true,shared:true}],assignments:[{id:'a',session:'s',patient:'P001',category:'Animales'}],goals:{P001:['Existing goal'],P002:['Other goal']},notes:{P001:['Existing note']}};
+ const l=memory(encode(initial,null)),repo=openRepository(l,locks());
+ await repo.withLock(write=>{const next=structuredClone(repo.initial.store);Object.assign(next.patients[0],{name:'After',age:7,goal:'Updated'});write(next,null)});
+ const saved=decode(l.value).store;assert.deepEqual(saved.patients[0],{id:'P001',name:'After',age:7,goal:'Updated'});assert.deepEqual(saved.patients[1],other);for(const field of ['sessions','assignments','goals','notes'])assert.deepEqual(saved[field],initial[field]);
+});
