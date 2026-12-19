@@ -9,3 +9,14 @@ test('quota error preserves previous snapshot and stale tab cannot overwrite it'
 
 test('fresh store starts with zero profiles and zero activity summaries',()=>{const r=openRepository(memory());assert.deepEqual(r.initial.store.patients,[]);assert.deepEqual(r.initial.store.practiceRuns,[]);});
 test('v2 migration does not seed unused demo patients',()=>{const old={schemaVersion:2,resume:null,sessions:[],assignments:[],goals:{},notes:{},events:[]};const r=decode(JSON.stringify(old));assert.equal(r.store.patients.length,0);assert.equal(r.store.practiceRuns.length,0);});
+
+test('reject malformed patient UUID, nonpositive exercise/attempt/event sequence and dangling patient reference',()=>{
+ const p={id:'P001',name:'Test',age:6,goal:''},base={...emptyStore(),patients:[p]};
+ assert.throws(()=>encode({...base,patients:[{...p,id:'------------------------------------'}]},null),/Invalid profiles/);
+ const r={exercise:1,attempt:1,offered:[],used:[],note:'',activity:'vocab',category:'Animales',target:'dog',answer:'dog',result:'Correcto'};
+ const session={id:'s',patient:'P001',category:'Animales',note:'',rows:[r]};
+ assert.doesNotThrow(()=>encode({...base,sessions:[session]},null));
+ for(const bad of [{...r,exercise:-1},{...r,attempt:0}])assert.throws(()=>encode({...base,sessions:[{...session,rows:[bad]}]},null),/Invalid records/);
+ assert.throws(()=>encode({...base,sessions:[{...session,patient:'P002'}]},null),/Invalid patient reference/);
+ assert.throws(()=>encode({...base,events:[{id:'e',runId:'r',attemptId:'a',sequence:-1}]},null),/Invalid records/);
+});

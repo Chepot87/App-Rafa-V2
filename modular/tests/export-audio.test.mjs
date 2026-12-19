@@ -9,7 +9,7 @@ import vm from 'node:vm';
 import {items} from '../content/catalog.mjs';
 import {speakCatalogWord} from '../core/speech.mjs';
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
-function setup(){const m=new Map(),storage={getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)},window={};const c=vm.createContext({window,localStorage:storage,sessionStorage:storage,crypto:{randomUUID},TextEncoder});vm.runInContext(read('../practice-journal.js'),c);vm.runInContext(read('../original-xlsx.js'),c);return {journal:window.TalkPlayJournal,xlsx:window.makeOriginalXlsx,storage};}
+function setup(){const m=new Map(),storage={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)},window={};const c=vm.createContext({window,localStorage:storage,sessionStorage:storage,crypto:{randomUUID},TextEncoder});vm.runInContext(read('../practice-journal.js'),c);vm.runInContext(read('../original-xlsx.js'),c);return {journal:window.TalkPlayJournal,xlsx:window.makeOriginalXlsx,storage};}
 function parseZip(bytes){
  const dir=mkdtempSync(join(tmpdir(),'talk-play-xlsx-')),file=join(dir,'report.xlsx');writeFileSync(file,bytes);
  try{

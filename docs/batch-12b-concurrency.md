@@ -1,0 +1,9 @@
+# Batch 12B ? Journal concurrency and reset generation
+
+- Existing journal arrays remain readable; new writes use independently named localStorage batch keys instead of replacing a shared array. Records from two tabs are combined for export. No backend or clinical metric changes.
+- A verified generation marker invalidates older batches and same-tab pending backups after an explicit demo reset. An already-open tab must reload before recording again. The modular shell rejects actions from stale journal generations.
+- Legacy warning acknowledgement is explicit, only available for the professional demo portal if no known active write failure, pending rows, corrupt source or other tab's pending marker blocks it. The warning acknowledgement does not restore missing records.
+- Modular validation rejects fake UUIDs (legacy P001?P003 accepted), nonpositive exercise/attempt/sequence values, and session/assignment/practice reports pointing to nonexistent profiles.
+- The prior corrupt-source recovery remains available; no corrupted raw data is silently overwritten.
+
+Limits: this isolates new journal appends, not the separate modular repository's compare/write race; that requires a dedicated serialized transaction pass. There is no guarantee of physical atomicity across modular reset and journal reset, or of persistence if browser storage is entirely unavailable. Already-open pages running the older deployed JavaScript must be reloaded; the new protocol cannot control old code. Old-generation batch keys written by a racing tab are excluded and best-effort removed. Duplicate session/run identities, divergent ID collisions, event-run references, and recovery of foreign-tab warning markers remain pending. Existing legacy language preferences are intentionally retained. Only fictional demo data; gates closed.

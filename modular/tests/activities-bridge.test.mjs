@@ -62,7 +62,7 @@ function setup() {
   let timerId = 0;
   const timers = new Map();
   const window = { addEventListener() {} };
-  const data=new Map();const storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  const data=new Map();const storage={get length(){return data.size},key:i=>[...data.keys()][i]??null,getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   const context = vm.createContext({ document, window, localStorage:storage, sessionStorage:storage, crypto:require('node:crypto'), URLSearchParams, location:{search:''}, queueMicrotask,
     setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id) });
   const run = source => vm.runInContext(source, context);

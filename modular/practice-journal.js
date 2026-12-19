@@ -7,17 +7,21 @@
  const copy={es:['Exportar Excel completo','Registro local de pr\u00e1ctica','No se pudo guardar todo. Exporta antes de salir.','Resumen','Todos los registros','Fecha UTC','Sesion','Actividad','Ronda','Ejercicio','Paso','Nivel','Categoria','Tipo','Control','Respuesta','Esperada','Resultado','Apoyo','Estimulo','Opciones','ID respuesta','ID esperado','ID evento','Registros','Aciertos','Errores','Observaciones del adulto','Datos ficticios; no es una evaluacion clinica.'],en:['Export full Excel','Local practice journal','Could not save everything. Export before leaving.','Summary','All records','UTC date','Session','Activity','Run','Exercise','Step','Level','Category','Type','Control','Answer','Expected','Result','Support','Stimulus','Options','Answer ID','Expected ID','Event ID','Records','Correct','Incorrect','Adult observations','Fictional data; not a clinical assessment.'],'pt-BR':['Exportar Excel completo','Registro local de pr\u00e1tica','Nao foi possivel salvar tudo. Exporte antes de sair.','Resumo','Todos os registros','Data UTC','Sessao','Atividade','Rodada','Exercicio','Etapa','Nivel','Categoria','Tipo','Controle','Resposta','Esperada','Resultado','Apoio','Estimulo','Opcoes','ID resposta','ID esperado','ID evento','Registros','Acertos','Erros','Observacoes do adulto','Dados ficticios; nao e uma avaliacao clinica.']};
  const uuid=()=>crypto.randomUUID();
  let session;try{session=sessionStorage.getItem('talk-play-practice-session');if(!session){session=uuid();sessionStorage.setItem('talk-play-practice-session',session)}}catch{session=uuid()}
- const WARN=KEY+'-incomplete', BACKUP=KEY+'-pending', OWN=BACKUP+'-'+session;
+ const WARN=KEY+'-incomplete', BACKUP=KEY+'-pending', OWN=BACKUP+'-'+session, EPOCH=KEY+'-generation', SHARD=KEY+'-batch-';
+ const keys=()=>Array.from({length:localStorage.length||0},(_,i)=>localStorage.key(i)).filter(k=>typeof k==='string');
+ const currentEpoch=()=>localStorage.getItem(EPOCH)||'initial';
+ let epoch='initial',stale=false;try{epoch=currentEpoch()}catch{stale=true}
  let pending=[],writeFailed=false,resetFailed=false,unrecoverable=false;const readFailures=new Set(),quarantine=new Map();
  const rowKey=e=>JSON.stringify([e.patient||null,e.source||"original",e.id]);
  function persistedWarning(){try{if(localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')return true;for(let i=0;i<(localStorage.length||0);i++){const k=localStorage.key(i);if(k?.startsWith(BACKUP+'-')&&localStorage.getItem(k)==='1')return true}return false}catch{return true}}
- try{const raw=sessionStorage.getItem(OWN);if(raw){const list=JSON.parse(raw);if(!Array.isArray(list))throw Error('Invalid backup');pending=list;writeFailed=!!pending.length}if(localStorage.getItem(OWN)==='1'&&!pending.length)unrecoverable=true}catch{unrecoverable=true}
- function rememberPending(){try{sessionStorage.setItem(OWN,JSON.stringify(pending))}catch{}try{localStorage.setItem(OWN,'1')}catch{}}
+ try{const raw=sessionStorage.getItem(OWN);if(raw){const backup=JSON.parse(raw),list=Array.isArray(backup)?backup:backup.rows,from=Array.isArray(backup)?'initial':backup.epoch;if(!Array.isArray(list))throw Error('Invalid backup');if(from===epoch){pending=list;writeFailed=!!pending.length}else{sessionStorage.removeItem(OWN)}}if(localStorage.getItem(OWN)==='1'&&!pending.length)unrecoverable=true}catch{unrecoverable=true}
+ function rememberPending(){try{sessionStorage.setItem(OWN,JSON.stringify({epoch,rows:pending}))}catch{}try{if(currentEpoch()===epoch)localStorage.setItem(OWN,'1')}catch{}}
+ function checkEpoch(){try{if(currentEpoch()!==epoch){stale=true;pending=[];writeFailed=false;unrecoverable=false;try{sessionStorage.removeItem(OWN)}catch{};return false}return !stale}catch{writeFailed=true;return false}}
  const record=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
  const validId=v=>typeof v==="string"&&v.length>0;
  const listFields=v=>["used","offered","options"].every(k=>v[k]===undefined||Array.isArray(v[k])&&v[k].every(x=>typeof x==="string"));
  function cleanSource(key,data,fallback){let bad=false;const mark=()=>{bad=true};const list=(v,check)=>{if(!Array.isArray(v)){mark();return []}return v.filter(x=>{const ok=record(x)&&check(x);if(!ok)mark();return ok})};
-  if(key===KEY||key===OLD){data=list(data,x=>key===OLD||validId(x.id)&&(!x.patient||validId(x.patient)));return {data,bad}}
+  if(key===KEY||key===OLD||key.startsWith(SHARD)){data=list(data,x=>key===OLD||validId(x.id)&&(!x.patient||validId(x.patient)));return {data,bad}}
   if(!record(data))return {data:fallback,bad:true};
   const out={...data};for(const k of ["sessions","practiceRuns","events","patients","assignments"]){if(data[k]===undefined){out[k]=[];continue}out[k]=list(data[k],x=>validId(x.id)&&listFields(x)&&(k!=="sessions"||validId(x.patient))&&(k!=="practiceRuns"||x.patient==null||validId(x.patient)))}
   out.sessions=out.sessions.map(x=>({...x,rows:list(x.rows===undefined?[]:x.rows,listFields)}));
@@ -26,28 +30,35 @@
   return {data:out,bad};
  }
  function read(key,fallback){let raw=null;try{raw=localStorage.getItem(key);const parsed=raw===null?fallback:JSON.parse(raw);const {data,bad}=cleanSource(key,parsed,fallback);if(bad){readFailures.add(key);quarantine.set(key,{source:key,raw,reason:"malformed-records"})}else{readFailures.delete(key);quarantine.delete(key)}return data}catch{readFailures.add(key);quarantine.set(key,{source:key,raw,reason:raw===null?"unavailable":"invalid-json"});return fallback}}
- function scanSources(){read(KEY,[]);read(OLD,[]);read(MOD,{})}
- function failed(){scanSources();return writeFailed||resetFailed||unrecoverable||readFailures.size>0||persistedWarning()}
+ function scanSources(){checkEpoch();stored();read(OLD,[]);read(MOD,{})}
+ function failed(){scanSources();return stale||writeFailed||resetFailed||unrecoverable||readFailures.size>0||persistedWarning()}
  function recoverySnapshot(){scanSources();return {scope:"fictional-demo-recovery-only",sources:[...quarantine.values()].map(x=>({...x})),pending:pending.map(x=>({...x}))}}
  function downloadRecovery(){const data=recoverySnapshot(),url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="Talk-and-Play-fictional-recovery.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- function stored(){return read(KEY,[])}
+ function stored(){const rows=read(KEY,[]);try{const prefix=SHARD+currentEpoch()+'-';const active=keys().filter(k=>k.startsWith(prefix));for(const k of [...readFailures])if(k.startsWith(SHARD)&&!active.includes(k)){readFailures.delete(k);quarantine.delete(k)}for(const k of active)rows.push(...read(k,[]));}catch{readFailures.add(EPOCH)}return rows}
  function flush(){
+  if(!checkEpoch())return false;
   if(!pending.length)return !failed();
-  try{const raw=localStorage.getItem(KEY),old=raw?JSON.parse(raw):[];if(cleanSource(KEY,old,[]).bad)throw Error('Invalid journal');
-   const combined=[...new Map([...old,...pending].map(x=>[rowKey(x),x])).values()];
-   localStorage.setItem(KEY,JSON.stringify(combined));if(localStorage.getItem(KEY)!==JSON.stringify(combined))throw Error('Concurrent write');
+  try{
+   const raw=localStorage.getItem(KEY),old=raw===null?[]:JSON.parse(raw);
+   if(cleanSource(KEY,old,[]).bad)throw Error('Invalid journal');
+   if(typeof localStorage.key!=='function')throw Error('Storage enumeration unavailable');
+   const key=SHARD+epoch+'-'+uuid(),data=JSON.stringify(pending);
+   localStorage.setItem(key,data);
+   if(!checkEpoch()){try{localStorage.removeItem(key)}catch{}return false}
+   if(localStorage.getItem(key)!==data)throw Error('Write verification failed');
    pending=[];writeFailed=false;readFailures.delete(KEY);try{sessionStorage.removeItem(OWN)}catch{}if(!unrecoverable){try{localStorage.removeItem(OWN)}catch{writeFailed=true}}
    return !failed()
   }catch{writeFailed=true;rememberPending();return false}
  }
  function append(row){
   const e={id:uuid(),session,date:new Date().toISOString(),activity:'navigation',kind:'control',...row};
+  if(!checkEpoch())return null;
   pending.push(e);flush();return e;
  }
  if(pending.length)flush();
  window.addEventListener?.('beforeunload',e=>{if(pending.length){e.preventDefault();e.returnValue=''}});
  function rows(){
-  const a=stored(),old=read(OLD,[]),m=read(MOD,{});
+  checkEpoch();const a=stored(),old=read(OLD,[]),m=read(MOD,{});
   const legacy=Array.isArray(old)?old.map((r,i)=>({...r,id:'legacy-'+r.run+'-'+i,session:'legacy',kind:'answer',result:r.correct===true?'correct':r.correct===false?'incorrect':'',category:r.category||'',control:'legacy',context:'practice',patient:null})):[];
   const sessions=Array.isArray(m?.sessions)?m.sessions:[], runs=Array.isArray(m?.practiceRuns)?[...m.practiceRuns]:[];if(m?.resume?.homeTask&&!runs.some(r=>r.id===m.resume.homeTask.runId)){const t=m.resume.homeTask;runs.push({id:t.runId,patient:t.patient||null})}
   const events=Array.isArray(m?.events)?m.events:[];
@@ -70,7 +81,23 @@
  }
  function patients(){const m=read(MOD,{});return Array.isArray(m?.patients)?m.patients:[]}
  function exportProfiles(){const profiles=patients();const known=new Set(profiles.map(p=>p.id));return [...profiles,...[...new Set(rows().map(e=>e.patient).filter(id=>id&&!known.has(id)))].map(id=>({id,name:'Orphan / Huerfano / Orfao: '+id,orphan:true}))]}
- function reset(){try{const markers=[];for(let i=0;i<(localStorage.length||0);i++){const k=localStorage.key(i);if(k?.startsWith(BACKUP+'-'))markers.push(k)}const keys=[KEY,OLD,WARN,OWN,...markers];keys.forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem(OWN);if(keys.some(k=>localStorage.getItem(k)!==null)||sessionStorage.getItem(OWN)!==null)throw Error("Reset verification failed");pending=[];writeFailed=false;resetFailed=false;unrecoverable=false;readFailures.clear();quarantine.clear()}catch{resetFailed=true;try{localStorage.setItem(WARN,'1')}catch{}throw Error('Journal reset failed')}}
+ function reset(){try{
+  if(!checkEpoch())throw Error('Reload required after another tab reset');
+  const next=uuid();localStorage.setItem(EPOCH,next);if(currentEpoch()!==next)throw Error('Generation verification failed');epoch=next;pending=[];
+  const targets=[KEY,OLD,WARN,OWN,...keys().filter(k=>k.startsWith(BACKUP+'-')||k.startsWith(SHARD)&&!k.startsWith(SHARD+next+'-'))];
+  targets.forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem(OWN);
+  if(targets.some(k=>localStorage.getItem(k)!==null)||sessionStorage.getItem(OWN)!==null||currentEpoch()!==next)throw Error('Reset verification failed');
+  pending=[];writeFailed=false;resetFailed=false;unrecoverable=false;readFailures.clear();quarantine.clear()
+ }catch{resetFailed=true;try{localStorage.setItem(WARN,'1')}catch{}throw Error('Journal reset failed')}}
+ function canAcknowledgeWarning(){scanSources();if(stale||pending.length||resetFailed||readFailures.size||writeFailed)return false;try{return (unrecoverable||localStorage.getItem(WARN)==='1'||localStorage.getItem(OWN)==='1')&&!keys().some(k=>k.startsWith(BACKUP+'-')&&k!==OWN&&localStorage.getItem(k)==='1')}catch{return false}}
+ function acknowledgeWarning(){
+  if(!canAcknowledgeWarning())return false;
+  try{
+   localStorage.removeItem(WARN);localStorage.removeItem(OWN);
+   if(localStorage.getItem(WARN)!==null||localStorage.getItem(OWN)!==null)return false;
+   unrecoverable=false;return !failed()
+  }catch{return false}
+ }
  function csv(locale,patient,sessionId=null){const safe=v=>{let x=String(v??'');if(/^[\s\u0000]*[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"'};const [summary,detail]=Object.values(workbook(locale,patient,sessionId)),head=detail[0],meta=summary.slice(3,6),scope=summary[1].slice(1,3);const header=[...head,...meta.map(r=>r[0]),'Export scope','Export patient code'];const records=detail.slice(1);if(!records.length){const empty=head.map(()=> '');empty[12]='export-metadata';records.push(empty)}return '\ufeff'+[header,...records.map(r=>[...r,...meta.map(x=>x[1]),sessionId?'session':'history',scope[1]||''])].map(r=>r.map(safe).join(',')).join('\r\n')}
  const categoryCatalog=[{"id":"animals","v1Id":"animales","labels":{"es":"Animales","en":"Animals","pt-BR":"Animais"}},{"id":"fruits","v1Id":"frutas","labels":{"es":"Frutas","en":"Fruits","pt-BR":"Frutas"}},{"id":"clothing","v1Id":"ropa","labels":{"es":"Ropa","en":"Clothing","pt-BR":"Roupas"}},{"id":"transport","v1Id":"vehiculos","labels":{"es":"Vehículos","en":"Vehicles","pt-BR":"Veículos"}},{"id":"food","v1Id":"comida","labels":{"es":"Comida","en":"Food","pt-BR":"Alimentos"}},{"id":"body","v1Id":"cuerpo","labels":{"es":"Cuerpo","en":"Body parts","pt-BR":"Partes do corpo"}},{"id":"colors","v1Id":"colores","labels":{"es":"Colores","en":"Colors","pt-BR":"Cores"}},{"id":"toys","v1Id":"juguetes","labels":{"es":"Juguetes","en":"Toys","pt-BR":"Brinquedos"}},{"id":"school","v1Id":"escuela","labels":{"es":"Escuela","en":"School supplies","pt-BR":"Materiais escolares"}},{"id":"nature","v1Id":"naturaleza","labels":{"es":"Naturaleza","en":"Nature","pt-BR":"Natureza"}},{"id":"places","v1Id":"lugares","labels":{"es":"Lugares","en":"Places","pt-BR":"Lugares"}},{"id":"home","labels":{"es":"Hogar","en":"Home","pt-BR":"Casa"}}];
  const itemCategories={"dog":"animals","animales-perro":"animals","cat":"animals","animales-gato":"animals","animales-vaca":"animals","horse":"animals","animales-caballo":"animals","bird":"animals","animales-pajaro":"animals","fish":"animals","animales-pez":"animals","rabbit":"animals","animales-conejo":"animals","animales-cerdo":"animals","apple":"fruits","frutas-manzana":"fruits","banana":"fruits","frutas-banana":"fruits","frutas-naranja":"fruits","frutas-fresa":"fruits","frutas-uvas":"fruits","frutas-pina":"fruits","frutas-mango":"fruits","frutas-melon":"fruits","shirt":"clothing","ropa-camisa":"clothing","ropa-pantalon":"clothing","shoe":"clothing","ropa-zapatos":"clothing","ropa-vestido":"clothing","ropa-sombrero":"clothing","ropa-calcetines":"clothing","ropa-bufanda":"clothing","ropa-guantes":"clothing","car":"transport","vehiculos-carro":"transport","vehiculos-autobus":"transport","plane":"transport","vehiculos-avion":"transport","vehiculos-barco":"transport","train":"transport","vehiculos-tren":"transport","vehiculos-bicicleta":"transport","vehiculos-moto":"transport","vehiculos-helicoptero":"transport","comida-pizza":"food","comida-arroz":"food","bread":"food","comida-pan":"food","comida-pollo":"food","comida-huevo":"food","comida-queso":"food","comida-sopa":"food","comida-tacos":"food","cuerpo-cabeza":"body","cuerpo-ojos":"body","cuerpo-nariz":"body","cuerpo-boca":"body","cuerpo-oreja":"body","cuerpo-mano":"body","cuerpo-pie":"body","cuerpo-dientes":"body","colores-rojo":"colors","colores-azul":"colors","colores-verde":"colors","colores-amarillo":"colors","colores-naranja":"colors","colores-morado":"colors","colores-negro":"colors","colores-blanco":"colors","ball":"toys","juguetes-pelota":"toys","juguetes-muneca":"toys","juguetes-oso":"toys","blocks":"toys","juguetes-bloques":"toys","juguetes-cometa":"toys","juguetes-yoyo":"toys","juguetes-rompecabezas":"toys","juguetes-tren":"toys","escuela-lapiz":"school","escuela-libro":"school","escuela-mochila":"school","escuela-cuaderno":"school","escuela-regla":"school","escuela-tijeras":"school","escuela-borrador":"school","escuela-marcador":"school","naturaleza-arbol":"nature","naturaleza-flor":"nature","naturaleza-sol":"nature","naturaleza-luna":"nature","naturaleza-lluvia":"nature","naturaleza-nube":"nature","naturaleza-montana":"nature","naturaleza-rio":"nature","lugares-parque":"places","lugares-cine":"places","lugares-playa":"places","lugares-rio":"places","lugares-hospital":"places","lugares-escuela":"places","lugares-aeropuerto":"places","lugares-restaurante":"places","chair":"home","table":"home"};
@@ -115,6 +142,6 @@
   const book={[l[3]]:[[l[28]],[L('Paciente','Patient','Paciente'),profile?.name||L('Sin atribuir','Unassigned','Sem atribuicao'),patient||'',profile?.orphan?'QUARANTINE':''],[L('Generado UTC','Generated UTC','Gerado UTC'),new Date().toISOString(),'Talk and Play demo / journal v2',L('Generado por: portal profesional (demo)','Generated by: professional portal (demo)','Gerado por: portal profissional (demo)')],[L('Guardado incompleto','Incomplete storage','Armazenamento incompleto'),failed()?'YES':'NO'],[L('Sesiones sin aprobar excluidas (intentos)','Unapproved session attempts excluded','Tentativas de sessoes nao aprovadas excluidas'),excluded],[L('Celdas truncadas','Truncated cells','Celulas truncadas'),truncated?'YES':'NO'],[L('Contexto','Context','Contexto'),l[7],...mhead],...summary],[l[4]]:[head,...detail],[cl[2]]:[[L('Contexto','Context','Contexto'),l[12],l[7],...mhead],...cats]};for(const sheet of Object.values(book))for(let i=0;i<sheet.length;i++)sheet[i]=sheet[i].map(cell);book[l[3]][5][1]=truncated?'YES':'NO';return book;
  }
  function download(locale,patient=null,format='xlsx',sessionId=null){const bytes=format==='csv'?csv(locale,patient,sessionId):window.makeOriginalXlsx(workbook(locale,patient,sessionId)),url=URL.createObjectURL(new Blob([bytes],{type:format==='csv'?'text/csv;charset=utf-8':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');a.href=url;a.download='Talk-and-Play-'+(patient||'unassigned')+(sessionId?'-session-'+sessionId:'-history')+'-'+new Date().toISOString().slice(0,10)+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- window.addEventListener?.('storage',e=>{if(e.key===KEY||e.key===MOD||e.key===OLD||e.key===null){stored();read(OLD,[]);read(MOD,{})}});
- window.TalkPlayJournal={append,rows,workbook,download,csv,reset,patients,exportProfiles,setCatalog,session,labels:locale=>copy[locale]||copy.es,failed,flush,recoverySnapshot,downloadRecovery};
+ window.addEventListener?.('storage',e=>{if(e.key===EPOCH||e.key===KEY||e.key===MOD||e.key===OLD||e.key===null||e.key?.startsWith(SHARD)){scanSources()}});
+ window.TalkPlayJournal={append,rows,workbook,download,csv,reset,patients,exportProfiles,setCatalog,session,labels:locale=>copy[locale]||copy.es,failed,flush,recoverySnapshot,downloadRecovery,acknowledgeWarning,canAcknowledgeWarning,get stale(){checkEpoch();return stale}};
 })();

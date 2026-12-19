@@ -6,17 +6,18 @@ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const id=v=>typeof v==='string'&&v.length>0;
 const strings=v=>Array.isArray(v)&&v.every(x=>typeof x==='string');
 const mapOfStrings=v=>object(v)&&Object.values(v).every(strings);
-const validPatient=v=>typeof v==='string'&&/^(P00[123]|[0-9a-f-]{36})$/i.test(v);
+const validPatient=v=>typeof v==='string'&&/^(P00[123]|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(v);
 const validCategory=v=>categories.some(c=>c.labels.es===v);
 const validActivity=v=>['exclude','vocab'].includes(v);
 const validItem=v=>items.some(i=>i.id===v);
-const row=r=>object(r)&&Number.isInteger(r.exercise)&&Number.isInteger(r.attempt)&&strings(r.offered)&&strings(r.used)&&typeof r.note==='string'&&validActivity(r.activity)&&validCategory(r.category)&&validItem(r.target)&&(r.answer==='Sin respuesta'||validItem(r.answer))&&['Correcto','Incorrecto','Sin respuesta'].includes(r.result);
+const row=r=>object(r)&&Number.isInteger(r.exercise)&&r.exercise>=1&&Number.isInteger(r.attempt)&&r.attempt>=1&&strings(r.offered)&&strings(r.used)&&typeof r.note==='string'&&validActivity(r.activity)&&validCategory(r.category)&&validItem(r.target)&&(r.answer==='Sin respuesta'||validItem(r.answer))&&['Correcto','Incorrecto','Sin respuesta'].includes(r.result);
 const exercise=x=>object(x)&&Number.isInteger(x.n)&&x.n>0&&validItem(x.target)&&strings(x.options)&&x.options.every(validItem)&&x.options.includes(x.target)&&new Set(x.options).size===x.options.length;
 export function validateStore(s){
  if(!object(s)||!Array.isArray(s.sessions)||!Array.isArray(s.assignments)||!Array.isArray(s.events)||!mapOfStrings(s.goals)||!mapOfStrings(s.notes)||!Array.isArray(s.patients)||!Array.isArray(s.practiceRuns))throw Error('Invalid store');
- if(!s.sessions.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&typeof x.note==='string'&&Array.isArray(x.rows)&&x.rows.every(row))||!s.assignments.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category))||!s.events.every(x=>object(x)&&id(x.id)&&id(x.runId)&&id(x.attemptId)&&Number.isInteger(x.sequence)))throw Error('Invalid records');
+ if(!s.sessions.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&typeof x.note==='string'&&Array.isArray(x.rows)&&x.rows.every(row))||!s.assignments.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category))||!s.events.every(x=>object(x)&&id(x.id)&&id(x.runId)&&id(x.attemptId)&&Number.isInteger(x.sequence)&&x.sequence>=1))throw Error('Invalid records');
  if(!s.patients.every(x=>object(x)&&validPatient(x.id)&&typeof x.name==='string'&&x.name.length>0&&x.name.length<=60&&(x.age===null||Number.isInteger(x.age)&&x.age>=0&&x.age<=120))||new Set(s.patients.map(x=>x.id)).size!==s.patients.length)throw Error('Invalid profiles');
  if(!s.practiceRuns.every(x=>object(x)&&id(x.id)&&['flash','vocab','exclude','match'].includes(x.game)&&validCategory(x.category)&&['completed','partial'].includes(x.status)&&Number.isInteger(x.completed)&&x.completed>=0&&Number.isInteger(x.total)&&x.total>=x.completed&&id(x.date)))throw Error('Invalid practice reports');
+ const patientIds=new Set(s.patients.map(p=>p.id));if(s.sessions.some(x=>!patientIds.has(x.patient))||s.assignments.some(x=>!patientIds.has(x.patient))||s.practiceRuns.some(x=>x.patient!=null&&!patientIds.has(x.patient)))throw Error('Invalid patient reference');
  return s;
 }
 export function validateResume(r){

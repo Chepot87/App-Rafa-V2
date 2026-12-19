@@ -1,7 +1,7 @@
 ﻿import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {randomUUID} from 'node:crypto';
 import {items,categories} from '../content/catalog.mjs';
 const source=readFileSync(new URL('../practice-journal.js',import.meta.url),'utf8');
-const storage=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
+const storage=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
 function load(localStorage=storage(),sessionStorage=storage(),listeners={}){const window={addEventListener:(type,fn)=>listeners[type]=fn};vm.runInNewContext(source,{window,localStorage,sessionStorage,crypto:{randomUUID}});window.TalkPlayJournal.setCatalog(items,categories);return window.TalkPlayJournal}
 const mod='talk-play-modular-preview-v2-full-catalog';
 function column(header,name){const i=header.indexOf(name);assert.notEqual(i,-1,'Missing column '+name);assert.equal(header.lastIndexOf(name),i,'Duplicate column '+name);return i}
@@ -18,7 +18,7 @@ test('reset clears journal and legacy and corrupted store warns',()=>{const loca
 test('same ID across sources and patients is preserved, orphan is exportable',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'},{id:'P002',name:'B'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Correcto'}]},{id:'s2',patient:'P002',approved:true,rows:[{attemptId:'collision',activity:'vocab',result:'Incorrecto'}]}]}));const j=load(local);j.append({id:'collision',patient:'P001',activity:'match',kind:'answer',result:'correct'});j.append({id:'collision',patient:'orphan',activity:'match',kind:'answer'});assert.equal(j.rows().length,4);assert.equal(Object.values(j.workbook('es','P001'))[1].length,3);assert.equal(Object.values(j.workbook('es','P002'))[1].length,2);assert.ok(j.exportProfiles().find(p=>p.id==='orphan').orphan);assert.equal(Object.values(j.workbook('es','orphan'))[0][1][3],'QUARANTINE')});
 test('session export excludes other sessions and practice; unknown is not no-response',()=>{const local=storage();local.setItem(mod,JSON.stringify({patients:[{id:'P001',name:'A'}],sessions:[{id:'s1',patient:'P001',approved:true,rows:[{attemptId:'r1',activity:'vocab',result:'unexpected'}]},{id:'s2',patient:'P001',approved:true,rows:[{attemptId:'r2',activity:'vocab',result:'Correcto'}]}]}));const j=load(local);j.append({patient:'P001',activity:'match',kind:'answer',result:'correct'});const w=j.workbook('en','P001','s1'),detail=rowsByHeader(w['All records']),summary=w.Summary;assert.equal(detail.length,1);assert.equal(detail[0].Result,'unknown');assert.equal(totals(summary,'No response'),0);const head=summary.find(r=>r.includes('% pending Rafa validation'));assert.equal(summary[summary.indexOf(head)+1][column(head,'% pending Rafa validation')],'');assert.equal(totals(summary,'Unknown result'),1)});
 test('quota recovery survives reload in same tab and clears own warning on retry',()=>{
- const local=storage(),session=storage(),set=local.setItem;let blocked=true;local.setItem=(k,v)=>{if(blocked&&k==='talk-play-unified-practice-v1')throw Error('quota');set(k,v)};
+ const local=storage(),session=storage(),set=local.setItem;let blocked=true;local.setItem=(k,v)=>{if(blocked&&k.startsWith('talk-play-unified-practice-v1-batch-'))throw Error('quota');set(k,v)};
  const first=load(local,session);first.append({activity:'match',kind:'answer',answer:'pending'});assert.equal(first.failed(),true);assert.equal(first.rows().length,1);
  const next=load(local,session);assert.equal(next.rows().length,1);assert.equal(next.failed(),true);
  blocked=false;assert.equal(next.flush(),true);assert.equal(next.failed(),false);assert.equal(load(local,session).rows().length,1);assert.equal(load(local,session).failed(),false);
@@ -70,6 +70,27 @@ test('invalid JSON is preserved separately and partial export never includes raw
 });
 
 test('journal reset verifies that storage actually removed the requested keys',()=>{
- const local=storage(),j=load(local),key='talk-play-unified-practice-v1';j.append({kind:'answer',activity:'match'});const remove=local.removeItem;local.removeItem=k=>{if(k!==key)remove(k)};
+ const local=storage(),j=load(local),key='talk-play-unified-practice-v1';local.setItem(key,JSON.stringify([{id:'legacy-existing',kind:'answer',activity:'match'}]));const remove=local.removeItem;local.removeItem=k=>{if(k!==key)remove(k)};
  assert.throws(()=>j.reset(),/Journal reset failed/);assert.equal(j.failed(),true);assert.ok(local.getItem(key));local.removeItem=remove;j.reset();assert.equal(local.getItem(key),null);assert.equal(j.failed(),false);
+});
+
+test('interleaved tab appends use independent batches instead of overwriting a shared array',()=>{
+ const local=storage(),a=load(local),b=load(local),write=local.setItem;let interleave=true;
+ local.setItem=(k,v)=>{if(interleave&&k.includes('-batch-')){interleave=false;b.append({id:'B',kind:'answer',activity:'quiz'})}write(k,v)};
+ a.append({id:'A',kind:'answer',activity:'quiz'});assert.deepEqual(Array.from(a.rows(),r=>r.id).sort(),['A','B']);assert.equal(a.failed(),false);assert.equal(b.failed(),false);
+});
+test('reset generation rejects stale tab writes and stale same-tab pending recovery',()=>{
+ const local=storage(),session=storage(),other=storage(),a=load(local,session),b=load(local,other),write=local.setItem;
+ a.append({id:'old',activity:'quiz',kind:'answer'});local.setItem=(k,v)=>{if(k.includes('-batch-'))throw Error('quota');write(k,v)};b.append({id:'old-pending',activity:'quiz',kind:'answer'});assert.ok(b.rows().some(r=>r.id==='old-pending'));
+ local.setItem=write;a.reset();assert.equal(a.rows().length,0);assert.equal(b.append({id:'stale',activity:'quiz',kind:'answer'}),null);assert.equal(b.stale,true);assert.equal(b.rows().length,0);
+ const c=load(local,other);assert.equal(c.rows().length,0);c.append({id:'fresh',activity:'quiz',kind:'answer'});assert.deepEqual(Array.from(a.rows(),r=>r.id),['fresh']);
+});
+test('reset during append cannot resurrect an old generation batch',()=>{
+ const local=storage(),a=load(local),b=load(local),write=local.setItem;let interleave=true;
+ local.setItem=(k,v)=>{if(interleave&&k.includes('-batch-')){interleave=false;b.reset()}write(k,v)};
+ a.append({id:'late',activity:'quiz',kind:'answer'});assert.equal(a.stale,true);assert.equal(b.rows().length,0);assert.equal(load(local).rows().length,0);
+});
+test('acknowledgement clears legacy warning only if no active or corrupted records remain',()=>{
+ const local=storage(),warn='talk-play-unified-practice-v1-incomplete';local.setItem(warn,'1');const j=load(local);assert.equal(j.failed(),true);assert.equal(j.acknowledgeWarning(),true);assert.equal(j.failed(),false);
+ local.setItem('talk-play-unified-practice-v1','{corrupt');local.setItem(warn,'1');assert.equal(j.acknowledgeWarning(),false);assert.equal(local.getItem(warn),'1');
 });
