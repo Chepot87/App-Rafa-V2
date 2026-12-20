@@ -2,6 +2,14 @@
 
 App Rafa es una herramienta de apoyo para terapia del habla y lenguaje infantil en español. Toda recomendación, contenido y función debe partir de un objetivo comunicativo o lingüístico identificable y de prácticas pertinentes al trabajo de patología del habla y lenguaje.
 
+## Tres preguntas para cada decisión de Talk and Play
+
+1. ¿Ayuda al niño?
+2. ¿Le facilita el trabajo al profesional?
+3. ¿Nos hace más competitivos?
+
+Al priorizar una mejora, explica qué cambia para el niño y el profesional y cómo comprobar su utilidad frente a otras opciones. Distingue lo que ya se ha probado de lo que aún necesitan validar las familias y los profesionales.
+
 ## Principios permanentes
 
 - Diseñar actividades breves, claras, positivas, ajustables y apropiadas para el desarrollo infantil.
