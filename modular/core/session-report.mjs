@@ -51,18 +51,57 @@ export function sessionContext(locale, row) {
   return [translate(locale, activity), category].filter(Boolean).join(' · ');
 }
 
-export function attemptExample(locale, row) {
-  const word = id => itemById(id)?.labels[locale];
-  const target = word(row.target);
-  if (!target) return '';
-  const answer = row.result === 'Sin respuesta' ? translate(locale, 'Sin respuesta') : word(row.answer);
-  if (!answer) return '';
-  const example = translate(locale, 'reportExample', {
-    target, answer, e: row.exercise, a: row.attempt
-  });
+function answerLabel(locale, row) {
+  return row.result === 'Sin respuesta'
+    ? translate(locale, 'Sin respuesta') : itemById(row.answer)?.labels[locale];
+}
+
+function withContext(locale, row, line) {
   const cues = validLabels(row.used).map(key => sessionLabel(locale, key));
   if (hasModel(row)) cues.push(translate(locale, row.model === true ? 'modelShown' : 'previousModel'));
-  return cues.length ? example + ' (' + cues.join(', ') + ')' : example;
+  return cues.length ? line + ' (' + cues.join(', ') + ')' : line;
+}
+
+export function attemptExample(locale, row) {
+  const target = itemById(row.target)?.labels[locale], answer = answerLabel(locale, row);
+  if (!target || !answer) return '';
+  return withContext(locale, row, translate(locale, 'reportExample', {
+    target, answer, e: row.exercise, a: row.attempt
+  }));
+}
+
+// Link retries only to their own exercise and stimulus. Preserve ordinal gaps and
+// bound the examples, never the underlying counts, per-attempt log or notes.
+function examples(rows, locale) {
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!itemById(row.target) || !answerLabel(locale, row)) continue;
+    const key = JSON.stringify([row.exercise, row.activity, row.target]);
+    if (!grouped.has(key)) grouped.set(key, []);
+    grouped.get(key).push(row);
+  }
+  const groups = [...grouped.values()], chosen = new Set();
+  const priorities = [
+    r => r.attempt > 1, r => r.result === 'Sin respuesta',
+    r => validLabels(r.used).length > 0, r => r.result === 'Incorrecto', hasModel
+  ];
+  for (const include of priorities) {
+    const match = groups.find(group => !chosen.has(group) && group.some(include));
+    if (match) chosen.add(match);
+    if (chosen.size === 4) break;
+  }
+  return [...chosen].sort((a,b) => a[0].exercise - b[0].exercise).map(group => {
+    if (group.length === 1) return attemptExample(locale,group[0]);
+    group.sort((a,b) => a.attempt - b.attempt);
+    const first = group[0];
+    const sample = group.length <= 4 ? group : [first, group[1], null, ...group.slice(-2)];
+    const attempts = sample.map(r => r ? withContext(locale,r,translate(locale,'seriesItem',{
+      a:r.attempt, answer:answerLabel(locale,r)
+    })) : '…').join(' → ');
+    return translate(locale,'reportSeries',{
+      e:first.exercise, target:itemById(first.target).labels[locale], attempts
+    });
+  });
 }
 
 // Generate once at session close. Never regenerate a saved note on view or language switch.
@@ -75,6 +114,12 @@ export function draftSession(rows, locale) {
     t('reportCounts', s),
     (s.first ? t('reportFirst', s) + ' ' : '') + (s.retries ? t('reportRetries', s) : t('reportNoRetries'))
   ];
+  const firstWords = [...new Set(rows.filter(r => r.attempt === 1 && correct(r))
+    .map(r => itemById(r.answer)?.labels[locale]).filter(Boolean))];
+  if (firstWords.length) {
+    const words = firstWords.join(', ');
+    sections.push(t('firstWords', {words}));
+  }
   for (const cue of s.cues) {
     const counts = { ...cue, key: sessionLabel(locale, cue.key) };
     sections.push(t('reportCue', counts) + (cue.used ? ' ' + t('reportCueScore', counts) : ''));
@@ -86,17 +131,8 @@ export function draftSession(rows, locale) {
       sessionLabel(locale, mode) + ' (' + n + ')').join(', '));
   }
 
-  // Bound the examples, not the observations. Keep row references for review.
-  const samples = new Set();
-  for (const select of [r => r.attempt > 1, r => r.result === 'Sin respuesta',
-    r => r.result === 'Incorrecto', r => validLabels(r.used).length, correct]) {
-    const row = rows.find(r => !samples.has(r) && select(r));
-    if (row) samples.add(row);
-    if (samples.size === 4) break;
-  }
-  const examples = [...samples].sort((a,b) => a.exercise-b.exercise || a.attempt-b.attempt)
-    .map(r => attemptExample(locale, r)).filter(Boolean);
-  if (examples.length) sections.push(t('reportExamples') + '\n' + examples.join('\n'));
+  const lines = examples(rows,locale);
+  if (lines.length) sections.push(t('reportExamples') + '\n' + lines.join('\n'));
   const notes = rows.filter(r => r.note?.trim()).map(r =>
     t('draftItem', {e:r.exercise, a:r.attempt, note:r.note}));
   if (notes.length) sections.push(t('draftObs', {notes:notes.join('\n')}));

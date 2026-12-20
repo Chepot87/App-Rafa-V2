@@ -51,6 +51,10 @@ input:not([type=checkbox]),select,textarea{border-color:#758a7e}.chip{border-col
 .cue-line{display:grid;gap:2px;background:#eff5ec;padding:12px;border-radius:12px}
 .cue-line span,.report-cues p{font-size:15px}
 .cue-line b{color:#24523d}
+.cue-evidence summary{cursor:pointer;min-height:44px;font-size:14px;line-height:1.5;padding:11px 0;font-weight:700;color:#24523d}
+.cue-evidence ul{margin:0;padding:0;list-style:none}
+.cue-evidence li{padding:8px 0;border-top:1px solid #bbcdbd;font-size:15px}
+.cue-evidence small{display:block;font-weight:650}
 .report-log{margin-top:16px;padding-block:10px}
 .report-log summary{cursor:pointer;padding:10px 0;font-weight:700;min-height:44px}
 .report-log ol{padding:0;list-style:none;margin:0}
@@ -66,7 +70,7 @@ import {installGuide} from './core/guide.mjs';
 const $=s=>document.querySelector(s),app=$('#app');const escapeHtml=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const E=escapeHtml;const icons={pro:'<path d="M4 20v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8"/>',child:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M15 3l6 6-6 2zM3 15h8v6H3z"/>',family:'<path d="M3 11l9-8 9 8v10H3zM9 21v-6h6v6"/>',report:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'};const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[k]||icons.child}</svg>`;
 import {items as catalogItems, categories as exportCategories, art, categoryById} from './content/catalog.mjs';
 import {LOCALES,translate,readLocale,writeLocale} from './core/i18n.mjs';
-import {summarizeSession,sessionContext,sessionLabel,draftSession} from './core/session-report.mjs';
+import {attemptExample,summarizeSession,sessionContext,sessionLabel,draftSession} from './core/session-report.mjs';
 import {speakCatalogWord} from './core/speech.mjs';
 import {activities,createExercise,maxOptions,makeSeed,practiceTargets,evaluate,createMatchExercise,ACTIVITY_VERSION} from './core/activity-runtime.mjs';
 import {newId,selectionEvent,appendEvent,eventsForAttempt,eventsForRun} from './core/event-log.mjs';
@@ -169,13 +173,21 @@ function reportMetrics(summary){
  return `<dl class="report-metrics">${scores.map(([key,n,d])=>`<div>
   <dt>${t(key)}</dt><dd>${d?n+' / '+d:key==='retryLabel'?t('reportNoRetries'):t('cueMissing')}</dd></div>`).join('')}</dl>`;
 }
-function cuePanel(summary){
+function cueEvidence(rows,key){
+ const label=sessionLabel(locale,key);
+ const used=rows.filter(r=>r.used?.includes(key));
+ return `<details class="cue-evidence">
+   <summary>${t('cueEvidence')}<span class="sr-only"> · ${E(label)}</span></summary>
+   <ul>${used.map(row=>`<li>${E(attemptExample(locale,row))}<small>${E(t(row.result))}</small></li>`).join('')}</ul>
+ </details>`;
+}
+function cuePanel(summary,rows){
  return `<section class="panel stack report-cues">
   <h2>${t('cueTitle')}</h2>
   ${summary.cues.map(c=>`<div class="cue-line">
    <strong>${E(sessionLabel(locale,c.key))}</strong>
    <span>${t('offeredCount')} · ${c.offered} &nbsp; ${t('usedCount')} · ${c.used}</span>
-   ${c.used?`<b>${t('cueCorrect')} · ${c.correct}/${c.used}</b>`:''}
+   ${c.used?`<b>${t('cueCorrect')} · ${c.correct}/${c.used}</b>${cueEvidence(rows,c.key)}`:''}
   </div>`).join('')}
   ${summary.withoutCueData?`<p>${t('reportUnrecorded',summary)}</p>`:''}
   <p>${t('reportModel',summary)}</p>
@@ -233,7 +245,7 @@ function report(){
     </div>
    </section>
    <div class="stack">
-    ${cuePanel(summary)}
+    ${cuePanel(summary,s.rows)}
     <section class="panel stack">
      <h2>${t('Compartir con la familia')}</h2>
      <label class="check"><input type="checkbox" id="share-summary" data-field="shared" ${approved&&s.shared===true?'checked':''} ${approved?'':'disabled'}> ${t('Compartir resumen descriptivo')}</label>

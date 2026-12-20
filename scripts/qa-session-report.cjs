@@ -62,6 +62,13 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   assert.equal((await session()).approved,false);
   assert.deepEqual(await find('.report-metrics dd').allTextContents(),['0 / 2','1 / 1','1 / 3']);
   assert.ok(await find('#copy-note').isDisabled());
+  const evidence=find('.cue-evidence');
+  await evidence.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await evidence.locator('li').count(),2);
+  assert.deepEqual(await evidence.locator('small').allTextContents(),['Incorrecto','Correcto'].map(k=>translate(locale,k)));
+  assert.equal(await field.inputValue(),note);
+  await check(locale+' cue evidence in keyboard order');
   await find('.report-log summary').click();
   assert.equal(await find('.report-log li').count(),3);
   assert.equal(await find('.report-log observation').count(),0);

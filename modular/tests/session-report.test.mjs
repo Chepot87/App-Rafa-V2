@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { draftSession, summarizeSession, attemptExample } from '../core/session-report.mjs';
+import {itemById} from '../content/catalog.mjs';
 import { LOCALES, translate } from '../core/i18n.mjs';
 import { createExercise, evaluate } from '../core/activity-runtime.mjs';
 
@@ -27,7 +28,13 @@ test('same totals distinguish 2/2 and 0/2 with a visual cue, including one retry
       const note=draftSession(rows,locale);
       assert.ok(note.includes(translate(locale,'reportCueScore',s.cues[0])));
       assert.ok(note.includes(translate(locale,'reportUnrecorded',s)));
-      assert.ok(note.includes(attemptExample(locale,rows[3])));
+      const word=id=>itemById(id).labels[locale];
+      const firstWords=translate(locale,'firstWords',{words:[word('cat'),word('dog')].join(', ')});
+      assert.ok(note.includes(firstWords));
+      const retry=translate(locale,'seriesItem',{a:2,answer:word('rabbit')});
+      const missed=translate(locale,'seriesItem',{a:1,answer:word(rows[2].answer)});
+      const pair=hits===2 ? missed+' → '+retry+' (Visual)' : missed+' (Visual) → '+retry;
+      assert.ok(note.includes(translate(locale,'reportSeries',{e:3,target:word('rabbit'),attempts:pair})),note);
       assert.ok(note.includes(attemptExample(locale,rows[5])));
       assert.match(note,/Conejo|Rabbit|Coelho/);
       assert.doesNotMatch(note,/undefined|NaN|diagn[oó]|sin ayuda|independen|sem ajuda|without help/i);
@@ -78,4 +85,36 @@ test('no confirmed attempt produces no note; missing support, older categories a
   assert.match(note,/Animals/);assert.match(note,/Older label/);assert.match(note,/No traducir/);
   assert.doesNotMatch(note,/without help|spontaneous|independent/i);
   assert.equal(summarizeSession([row]).cues.length,0);
+});
+
+test('a repeated word in a different exercise never supplies a missing prior choice',()=>{
+ const [miss,retry]=fixture([3]).slice(2,4);
+ const next={...miss,exercise:4,attempt:1,answer:'Sin respuesta',result:'Sin respuesta'};
+ const rows=[retry,next],note=draftSession(rows,'es');
+ assert.ok(note.includes(attemptExample('es',retry)));
+ assert.ok(note.includes(attemptExample('es',next)));
+ assert.doesNotMatch(note,/Selecciones correctas al primer intento|Imagen esperada:/);
+ assert.match(note,/Aciertos en reintentos: 1\/1/);
+});
+
+test('long series shorten only the preview while preserving all observations and counts',()=>{
+ const row=fixture([])[2];
+ const rows=Array.from({length:8},(_,i)=>({...row,attempt:i+1,attemptId:'t'+i,note:'observation '+i}));
+ const note=draftSession(rows,'es');
+ assert.match(note,/Intento 2: Árbol → … → Intento 7: Árbol → Intento 8: Árbol/);
+ assert.match(note,/Aciertos en reintentos: 0\/7/);
+ for(const r of rows)assert.ok(note.includes(r.note));
+});
+
+test('legacy labels, model exposure and unrecorded use do not turn an offer into a used cue',()=>{
+ const [miss,retry]=fixture([]).slice(2,4);
+ miss.offered=['Visual'];miss.model=true;retry.exposed=true;
+ for (const locale of LOCALES) {
+   const note=draftSession([miss,retry],locale);
+   assert.ok(note.includes(translate(locale,'modelShown')));
+   assert.ok(note.includes(translate(locale,'previousModel')));
+   assert.ok(note.includes(translate(locale,'reportUnrecorded',{withoutCueData:2})));
+   assert.ok(!note.includes(translate(locale,'reportCueScore',{correct:0,used:0})));
+   assert.ok(!note.includes('(Visual)'));
+ }
 });

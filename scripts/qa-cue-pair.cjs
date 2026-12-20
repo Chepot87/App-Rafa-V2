@@ -65,6 +65,14 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
    assert.match(record.note,/Ejercicios: 5\. Intentos confirmados: 6\. Aciertos: 3\. Sin respuesta: 1\./);
    assert.ok(record.note.includes('Aciertos con esta pista: '+hits+'/2.'));
    assert.equal(await field.inputValue(),record.note);
+   await p.locator('.cue-evidence summary').click();
+   const evidence=p.locator('.cue-evidence li');
+   assert.deepEqual(await evidence.locator('small').allTextContents(),cued.map(i=>record.rows[i].result));
+   const {attemptExample}=await import('../modular/core/session-report.mjs');
+   for(const [position,index] of cued.entries()){
+    assert.ok((await evidence.nth(position).innerText()).includes(attemptExample('es',record.rows[index])));
+   }
+   assert.deepEqual((await read()).sessions.at(-1),record);
    assert.deepEqual(errors,[]);
    console.log('Cue comparison verified: '+hits+'/2, 5 exercises, 6 attempts, 3 correct, 1 no response');
   }finally{await isolated.close()}
