@@ -80,5 +80,11 @@ export function openRepository(storage,locks=globalThis.navigator?.locks){
    try{return action(write)}finally{active=false}
   });
  }
- return {initial,get blocked(){return blocked},get lockAvailable(){return typeof locks?.request==='function'},withLock,write(store,resume,options){return withLock(write=>write(store,resume,options))}};
+ // Read-only freshness check for already rendered reports. Never advance raw
+ // here: only a verified write can establish a new local snapshot.
+ function isCurrent(){
+  try{return !blocked && (storage.getItem(STORE_KEY)??null)===raw}
+  catch{return false}
+ }
+ return {initial,isCurrent,get blocked(){return blocked},get lockAvailable(){return typeof locks?.request==='function'},withLock,write(store,resume,options){return withLock(write=>write(store,resume,options))}};
 }

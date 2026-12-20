@@ -215,4 +215,5 @@ await page.goto(base+'/modular/index.html');await page.evaluate(()=>{localStorag
 await require('./qa-session-report.cjs')({page,base,storeKey,check});
 await require('./qa-guide.cjs')({page,base,check});
 await require('./qa-cue-pair.cjs')({page,base,storeKey});
+await require('./qa-note-recovery.cjs')({page,base,storeKey});
 console.log('RESULT',JSON.stringify({count,issues,errors}));if(issues.length||errors.length)process.exitCode=1})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await browser?.close();server.close()});

@@ -46,6 +46,11 @@ const reporting = {
   copyNote: ['Copiar nota','Copy note','Copiar nota'],
   copiedNote: ['Nota copiada.','Note copied.','Nota copiada.'],
   copyManual: ['Texto seleccionado. Usa Copiar en tu dispositivo.','Text selected. Use Copy on your device.','Texto selecionado. Use Copiar no dispositivo.'],
+  noteFailed: ['No se guardó el cambio. El texto sigue aquí. La versión anterior podría seguir compartida.','Changes were not saved. Your text is still here. The previous version may still be shared.','A alteração não foi salva. Seu texto continua aqui. A versão anterior ainda pode estar compartilhada.'],
+  retryNote: ['Volver a guardar','Try saving again','Tentar salvar novamente'],
+  noteSaved: ['Borrador guardado. Revisa la nota antes de compartir.','Draft saved. Review the note before sharing.','Rascunho salvo. Revise a nota antes de compartilhar.'],
+  snapshotExpired: ['No se puede confirmar la versión actual. Recarga los datos guardados para continuar.','The current version could not be verified. Reload saved data to continue.','Não foi possível confirmar a versão atual. Recarregue os dados salvos para continuar.'],
+  staleNote: ['Requiere recarga','Reload required','É preciso recarregar'],
   editPending: ['Cambios sin guardar. Conserva una copia antes de salir.','Unsaved changes. Keep a copy before leaving.','Alterações não salvas. Guarde uma cópia antes de sair.']
 };
 export const dictionaries=Object.fromEntries(LOCALES.map((l,i)=>[l,Object.fromEntries([...entries.map(([es,en,pt])=>[es,es,en,pt]),...Object.entries({...messages,...reporting}).map(([k,v])=>[k,...v])].map(([k,es,en,pt])=>[k,[es,en,pt][i]]))]));

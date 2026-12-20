@@ -83,3 +83,30 @@ test('18C editing a demo profile preserves patient ID, sessions, goals, notes an
  await repo.withLock(write=>{const next=structuredClone(repo.initial.store);Object.assign(next.patients[0],{name:'After',age:7,goal:'Updated'});write(next,null)});
  const saved=decode(l.value).store;assert.deepEqual(saved.patients[0],{id:'P001',name:'After',age:7,goal:'Updated'});assert.deepEqual(saved.patients[1],other);for(const field of ['sessions','assignments','goals','notes'])assert.deepEqual(saved[field],initial[field]);
 });
+
+test('only verified local writes advance a tab’s report snapshot',async()=>{
+ const storage=memory(),lock=locks(),editor=openRepository(storage,lock),reader=openRepository(storage,lock);
+ assert.equal(reader.isCurrent(),true);
+ await editor.write(emptyStore(),null);
+ assert.equal(editor.isCurrent(),true);
+ assert.equal(reader.isCurrent(),false);
+ await assert.rejects(reader.write(emptyStore(),null),/another tab/);
+ assert.equal(reader.isCurrent(),false);
+ storage.value=null;
+ assert.equal(editor.isCurrent(),false);
+});
+test('denied writes leave the last verified snapshot available for retry',async()=>{
+ const storage=memory(),repo=openRepository(storage,locks()),setItem=storage.setItem;
+ storage.setItem=()=>{throw Error('quota')};
+ await assert.rejects(repo.write(emptyStore(),null),/quota/);
+ assert.equal(repo.isCurrent(),true);
+ storage.setItem=setItem;
+ await repo.write(emptyStore(),null);
+ assert.equal(repo.isCurrent(),true);
+});
+test('unreadable and invalid storage cannot authorize a cached report',()=>{
+ assert.equal(openRepository(memory('{')).isCurrent(),false);
+ const storage=memory(),repo=openRepository(storage);
+ storage.getItem=()=>{throw Error('unavailable')};
+ assert.equal(repo.isCurrent(),false);
+});
