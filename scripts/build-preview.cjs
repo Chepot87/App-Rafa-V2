@@ -27,6 +27,8 @@ const ASSETS=[
   'modular/guide.css','modular/core/guide.mjs','modular/core/activities-guide.mjs',
   'modular/activities-bridge.js','modular/activities.css','modular/activities.html',
   'modular/content/catalog-alpha.mjs','modular/content/catalog.mjs','modular/content/v1-catalog.mjs',
+  ...['animales-vaca','horse','animales-cerdo','sheep','hen','lion','elephant','zebra','giraffe','tiger',
+      'fish','dolphin','octopus','sea-turtle','crab'].map(id=>'modular/content/animals/'+id+'.webp'),
   'modular/core/activity-runtime.mjs','modular/core/event-log.mjs','modular/core/i18n.mjs','modular/core/persistence.mjs','modular/core/speech.mjs','modular/core/session-report.mjs',
   'modular/index.html','modular/original-xlsx.js','modular/practice-journal.js'
 ];

@@ -1,6 +1,6 @@
 // Only pass a single professional session's confirmed rows. Selections, practice,
 // profile goals and the editable note are deliberately not inputs to the counts.
-import { itemById, categoryById, categories } from '../content/catalog.mjs';
+import { itemById, categoryById, categories, animalGroup } from '../content/catalog.mjs';
 import { translate, dictionaries } from './i18n.mjs';
 
 const correct = row => row.result === 'Correcto';
@@ -45,7 +45,7 @@ export function sessionLabel(locale, key) {
 }
 
 export function sessionContext(locale, row) {
-  const category = (categoryById(row.categoryId) ||
+  const category = (animalGroup(row.groupId) || categoryById(row.categoryId) ||
     categories.find(c => c.labels.es === row.category))?.labels[locale] || row.category;
   const activity = row.activity === 'exclude' ? 'Pertenencia y exclusión' : 'Reconocimiento de vocabulario';
   return [translate(locale, activity), category].filter(Boolean).join(' · ');

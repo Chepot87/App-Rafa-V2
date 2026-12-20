@@ -1,4 +1,5 @@
-import {items,categories} from '../content/catalog.mjs';
+import {ACTIVITY_VERSION,createExercise} from './activity-runtime.mjs';
+import {items,categories,animalGroup} from '../content/catalog.mjs';
 export const STORE_KEY='talk-play-modular-preview-v2-full-catalog';
 export const SCHEMA_VERSION=3;
 export const emptyStore=()=>({sessions:[],assignments:[],goals:{},notes:{},events:[],patients:[],practiceRuns:[]});
@@ -8,6 +9,26 @@ const strings=v=>Array.isArray(v)&&v.every(x=>typeof x==='string');
 const mapOfStrings=v=>object(v)&&Object.values(v).every(strings);
 const validPatient=v=>typeof v==='string'&&/^(P00[123]|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i.test(v);
 const validCategory=v=>categories.some(c=>c.labels.es===v);
+// Existing checkpoints have no group. Never silently broaden a saved group.
+const validGroup=x=>x.groupId===undefined||x.category==='Animales'&&!!animalGroup(x.groupId);
+function validGroupExercise(resume){
+ const owner=resume.active,x=owner.exercise;
+ if(x.groupId!==owner.groupId)return false;
+ if(x.groupId===undefined)return true;
+ if(resume.setupGroup!==owner.groupId||resume.category!==owner.category||resume.activity!==owner.activity)return false;
+ if(x.seed!==owner.seed||resume.seed!==owner.seed||x.version!==ACTIVITY_VERSION)return false;
+ if(x.category!==owner.category||x.categoryId!=='animals'||x.activity!==x.activityId||x.activity!==owner.activity)return false;
+ try{
+  const expected=createExercise(x);
+  return x.target===expected.target&&JSON.stringify(x.options)===JSON.stringify(expected.options);
+ }catch{return false}
+}
+function validGroupDeck(task){
+ if(!validGroup(task))return false;
+ if(task.groupId===undefined)return true;
+ const group=animalGroup(task.groupId);
+ return task.activityVersion===ACTIVITY_VERSION&&task.ids.length===group.ids.length&&group.ids.every(id=>task.ids.includes(id));
+}
 const validApproval=x=>['approved','shared'].every(k=>x[k]===undefined||typeof x[k]==='boolean')&&(x.shared!==true||x.approved===true);
 const validActivity=v=>['exclude','vocab'].includes(v);
 const validItem=v=>items.some(i=>i.id===v);
@@ -17,19 +38,20 @@ const canonical=v=>JSON.stringify(v,(_k,x)=>object(x)?Object.fromEntries(Object.
 const exactDistinct=rows=>{const seen=new Set();return rows.filter(x=>{const k=canonical(x);if(seen.has(k))return false;seen.add(k);return true})};
 export function validateStore(s){
  if(!object(s)||!Array.isArray(s.sessions)||!Array.isArray(s.assignments)||!Array.isArray(s.events)||!mapOfStrings(s.goals)||!mapOfStrings(s.notes)||!Array.isArray(s.patients)||!Array.isArray(s.practiceRuns))throw Error('Invalid store');
- if(!s.sessions.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&validApproval(x)&&typeof x.note==='string'&&Array.isArray(x.rows)&&x.rows.every(row))||!s.assignments.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category))||!s.events.every(x=>object(x)&&id(x.id)&&id(x.runId)&&id(x.attemptId)&&Number.isInteger(x.sequence)&&x.sequence>=1))throw Error('Invalid records');
+ if(!s.sessions.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&validGroup(x)&&validApproval(x)&&typeof x.note==='string'&&Array.isArray(x.rows)&&x.rows.every(r=>row(r)&&r.groupId===x.groupId))||!s.assignments.every(x=>object(x)&&id(x.id)&&validPatient(x.patient)&&validCategory(x.category)&&validGroup(x))||!s.events.every(x=>object(x)&&id(x.id)&&id(x.runId)&&id(x.attemptId)&&Number.isInteger(x.sequence)&&x.sequence>=1))throw Error('Invalid records');
  if(!s.patients.every(x=>object(x)&&validPatient(x.id)&&typeof x.name==='string'&&x.name.length>0&&x.name.length<=60&&(x.age===null||Number.isInteger(x.age)&&x.age>=0&&x.age<=120))||new Set(s.patients.map(x=>x.id)).size!==s.patients.length)throw Error('Invalid profiles');
- if(!s.practiceRuns.every(x=>object(x)&&id(x.id)&&['flash','vocab','exclude','match'].includes(x.game)&&validCategory(x.category)&&['completed','partial'].includes(x.status)&&Number.isInteger(x.completed)&&x.completed>=0&&Number.isInteger(x.total)&&x.total>=x.completed&&id(x.date)&&(x.context===undefined||['practice','free-play','home-practice'].includes(x.context))))throw Error('Invalid practice reports');
+ if(!s.practiceRuns.every(x=>object(x)&&id(x.id)&&['flash','vocab','exclude','match'].includes(x.game)&&validCategory(x.category)&&validGroup(x)&&['completed','partial'].includes(x.status)&&Number.isInteger(x.completed)&&x.completed>=0&&Number.isInteger(x.total)&&x.total>=x.completed&&id(x.date)&&(x.context===undefined||['practice','free-play','home-practice'].includes(x.context))))throw Error('Invalid practice reports');
  const patientIds=new Set(s.patients.map(p=>p.id));if(s.sessions.some(x=>!patientIds.has(x.patient))||s.assignments.some(x=>!patientIds.has(x.patient))||s.practiceRuns.some(x=>x.patient!=null&&!patientIds.has(x.patient)))throw Error('Invalid patient reference');
  return {...s,sessions:exactDistinct(s.sessions),practiceRuns:exactDistinct(s.practiceRuns),events:exactDistinct(s.events)};
 }
 export function validateResume(r){
  if(r===null)return null;
  if(!object(r)||!['pro','child','family'].includes(r.role)||!(r.patient===''||validPatient(r.patient))||!validCategory(r.category)||!validActivity(r.activity)||!Number.isInteger(r.count))throw Error('Invalid checkpoint');
+ if(r.setupGroup!==undefined&&!animalGroup(r.setupGroup))throw Error('Invalid setup group');
  if(r.active){
- const a=r.active,t=r.attempt;if(!validPatient(r.patient)||r.role!=='pro'||!['child','record','review'].includes(r.page)||!object(a)||!id(a.runId)||!exercise(a.exercise)||!Array.isArray(a.rows)||!a.rows.every(row)||!object(t)||!id(t.id)||!strings(t.offered)||!strings(t.used)||typeof t.note!=='string'||!(t.answer===null||t.answer==='Sin respuesta'||a.exercise.options.includes(t.answer)))throw Error('Invalid session checkpoint');
+ const a=r.active,t=r.attempt;if(!validPatient(r.patient)||r.role!=='pro'||!['child','record','review'].includes(r.page)||!object(a)||!id(a.runId)||!exercise(a.exercise)||!validGroup(a)||!validGroupExercise(r)||!Array.isArray(a.rows)||!a.rows.every(x=>row(x)&&x.groupId===a.groupId)||!object(t)||!id(t.id)||!strings(t.offered)||!strings(t.used)||typeof t.note!=='string'||!(t.answer===null||t.answer==='Sin respuesta'||a.exercise.options.includes(t.answer)))throw Error('Invalid session checkpoint');
  }else if(r.homeTask){
- const x=r.homeTask;if(!['child','family'].includes(r.role)||r.page!=='practice'||!object(x)||!id(x.runId)||!id(x.attemptId)||!strings(x.ids)||!x.ids.every(validItem)||!validCategory(x.category)||!Number.isInteger(x.index)||x.index<0||x.index>x.ids.length||!Number.isInteger(x.seed))throw Error('Invalid practice checkpoint');
+ const x=r.homeTask;if(!['child','family'].includes(r.role)||r.page!=='practice'||!object(x)||!id(x.runId)||!id(x.attemptId)||!strings(x.ids)||!x.ids.every(validItem)||!validGroupDeck(x)||!validCategory(x.category)||!Number.isInteger(x.index)||x.index<0||x.index>x.ids.length||!Number.isInteger(x.seed))throw Error('Invalid practice checkpoint');
  }else throw Error('Empty checkpoint');
  return r;
 }
@@ -37,17 +59,17 @@ export function validateResume(r){
 function validateIdentity(store,resume){
  const profiles=new Set(store.patients.map(p=>p.id)),owners=new Map();
  if([...Object.keys(store.goals),...Object.keys(store.notes)].some(p=>!profiles.has(p)))throw Error('Invalid profile context identity');
- const add=(run,patient,context,attempts=null)=>{if(owners.has(run))throw Error('Duplicate run identity');owners.set(run,{patient:patient??null,context,attempts})};
+ const add=(run,patient,context,attempts=null,groupId)=>{if(owners.has(run))throw Error('Duplicate run identity');owners.set(run,{patient:patient??null,context,attempts,groupId})};
  const attemptsFor=rows=>{const ids=rows.map(r=>r.attemptId).filter(v=>v!==undefined);if(ids.some(v=>!id(v))||new Set(ids).size!==ids.length)throw Error('Duplicate or invalid attempt identity');return new Set(ids)};
- for(const s of store.sessions)add(s.id,s.patient,'session',attemptsFor(s.rows));
- for(const r of store.practiceRuns)add(r.id,r.patient,r.context||'practice');
- if(resume?.active){const a=resume.active;if(a.patient!==resume.patient||!profiles.has(a.patient))throw Error('Invalid active patient identity');const attempts=attemptsFor(a.rows);if(attempts.has(resume.attempt.id))throw Error('Duplicate active attempt');attempts.add(resume.attempt.id);add(a.runId,a.patient,'session',attempts)}
- if(resume?.homeTask){const t=resume.homeTask,patient=t.patient??null,context=t.assignment?'home-practice':'free-play';if(patient!==null&&!profiles.has(patient))throw Error('Invalid practice patient identity');if(t.assignment&&!store.assignments.some(a=>a.id===t.assignment&&a.patient===patient))throw Error('Invalid practice assignment identity');const existing=owners.get(t.runId);if(existing){if(existing.context==='session'||existing.patient!==patient||!['practice',context].includes(existing.context))throw Error('Duplicate run identity')}else add(t.runId,patient,context)}
+ for(const s of store.sessions)add(s.id,s.patient,'session',attemptsFor(s.rows),s.groupId);
+ for(const r of store.practiceRuns)add(r.id,r.patient,r.context||'practice',null,r.groupId);
+ if(resume?.active){const a=resume.active;if(a.patient!==resume.patient||!profiles.has(a.patient))throw Error('Invalid active patient identity');const attempts=attemptsFor(a.rows);if(attempts.has(resume.attempt.id))throw Error('Duplicate active attempt');attempts.add(resume.attempt.id);add(a.runId,a.patient,'session',attempts,a.groupId)}
+ if(resume?.homeTask){const t=resume.homeTask,patient=t.patient??null,context=t.assignment?'home-practice':'free-play';if(patient!==null&&!profiles.has(patient))throw Error('Invalid practice patient identity');if(t.assignment&&!store.assignments.some(a=>a.id===t.assignment&&a.patient===patient&&a.groupId===t.groupId))throw Error('Invalid practice assignment identity');const existing=owners.get(t.runId);if(existing){if(existing.context==='session'||existing.groupId!==t.groupId||existing.patient!==patient||!['practice',context].includes(existing.context))throw Error('Duplicate run identity')}else add(t.runId,patient,context,null,t.groupId)}
  const unique=(arr,label)=>{const ids=arr.map(x=>x.id);if(new Set(ids).size!==ids.length)throw Error('Duplicate '+label+' identity')};
  unique(store.assignments,'assignment');unique(store.events,'event');
  const sequences=store.events.map(e=>JSON.stringify([e.runId,e.attemptId,e.sequence]));if(new Set(sequences).size!==sequences.length)throw Error('Duplicate event sequence');
- for(const a of store.assignments){const session=store.sessions.find(s=>s.id===a.session);if(!session||session.patient!==a.patient)throw Error('Invalid assignment session identity')}
- for(const e of store.events){const owner=owners.get(e.runId);if(!owner)throw Error('Orphan event run');if(owner.context==='session'?e.context!=='session'||!owner.attempts.has(e.attemptId):!['home-practice','free-play'].includes(e.context)||owner.context!=='practice'&&owner.context!==e.context)throw Error('Invalid event context or attempt');if(Object.hasOwn(e,'patient')&&(e.patient??null)!==owner.patient)throw Error('Invalid event patient identity')}
+ for(const a of store.assignments){const session=store.sessions.find(s=>s.id===a.session);if(!session||session.patient!==a.patient||session.groupId!==a.groupId)throw Error('Invalid assignment session identity')}
+ for(const e of store.events){const owner=owners.get(e.runId);if(!owner)throw Error('Orphan event run');if(e.groupId!==owner.groupId)throw Error('Invalid event group');if(owner.context==='session'?e.context!=='session'||!owner.attempts.has(e.attemptId):!['home-practice','free-play'].includes(e.context)||owner.context!=='practice'&&owner.context!==e.context)throw Error('Invalid event context or attempt');if(Object.hasOwn(e,'patient')&&(e.patient??null)!==owner.patient)throw Error('Invalid event patient identity')}
  return {store,resume};
 }
 export function decode(raw){

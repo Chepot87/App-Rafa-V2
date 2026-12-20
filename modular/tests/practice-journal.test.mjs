@@ -1,8 +1,8 @@
 ﻿import test from 'node:test';import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {randomUUID} from 'node:crypto';
-import {items,categories} from '../content/catalog.mjs';
+import {items,categories,animalGroups} from '../content/catalog.mjs';
 const source=readFileSync(new URL('../practice-journal.js',import.meta.url),'utf8');
 const storage=()=>{const m=new Map();return {get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
-function load(localStorage=storage(),sessionStorage=storage(),listeners={}){const window={addEventListener:(type,fn)=>listeners[type]=fn};vm.runInNewContext(source,{window,localStorage,sessionStorage,crypto:{randomUUID}});window.TalkPlayJournal.setCatalog(items,categories);return window.TalkPlayJournal}
+function load(localStorage=storage(),sessionStorage=storage(),listeners={}){const window={addEventListener:(type,fn)=>listeners[type]=fn};vm.runInNewContext(source,{window,localStorage,sessionStorage,crypto:{randomUUID}});window.TalkPlayJournal.setCatalog(items,categories,animalGroups);return window.TalkPlayJournal}
 const mod='talk-play-modular-preview-v2-full-catalog';
 function column(header,name){const i=header.indexOf(name);assert.notEqual(i,-1,'Missing column '+name);assert.equal(header.lastIndexOf(name),i,'Duplicate column '+name);return i}
 function rowsByHeader(sheet){const [header,...rows]=sheet;return rows.map(row=>Object.fromEntries(header.map((name,i)=>[name,row[i]])))}
@@ -247,4 +247,23 @@ test('support totals ignore case variants of none and empty values, retain actua
   assert.equal(totals(summary,'Recorded support'),2);
   assert.equal(totals(summary,'Attempts'),7);
   assert.equal(detail.length,8);
+});
+
+test('animal sets stay separate in the cumulative workbook even for exclusion and repeated taps',()=>{
+ const local=storage(),patient='P001';
+ local.setItem(mod,JSON.stringify({patients:[{id:patient,name:'Demo'}],
+  sessions:[{id:'s',patient,category:'Animales',groupId:'farm',approved:true,
+   rows:[{activity:'exclude',attemptId:'a',categoryId:'animals',groupId:'farm',result:'Correcto',target:'lion',answer:'lion'}]}],
+  practiceRuns:[{id:'p',patient,category:'Animales',groupId:'aquatic'}],
+  events:['fish','crab'].map((response,index)=>({id:'e'+index,patient,runId:'p',context:'home-practice',
+    attemptId:'t',groupId:'aquatic',categoryId:'animals',response,target:'crab',activityId:'vocab',result:index?'Correcto':'Incorrecto'}))}));
+ const j=load(local);
+ for(const lang of ['es','en','pt-BR']){
+  const [,detail,summary]=Object.values(j.workbook(lang,patient));
+  const names=animalGroups.filter(g=>['farm','aquatic'].includes(g.id)).map(g=>g.labels[lang]);
+  assert.deepEqual(new Set(summary.slice(1).map(r=>r[1])),new Set(names));
+  assert.ok(summary.slice(1).every(r=>Number(r[3])===1));
+  assert.ok(detail.slice(1).every(r=>names.includes(r[11])&&r[11]===r[26]));
+  assert.equal(Object.values(j.workbook(lang,patient,'s'))[2].length,2);
+ }
 });

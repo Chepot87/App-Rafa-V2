@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {categories,items} from '../content/catalog.mjs';
+import {categories,baseItems as items} from '../content/catalog.mjs';
 import {activities,createExercise,maxOptions,evaluate,practiceTargets,createMatchExercise,distinctCategories,distinctItems} from '../core/activity-runtime.mjs';
 test('all categories and both activities produce valid unique options across seeds',()=>{for(const a of activities)for(const c of categories)for(let count=2;count<=maxOptions(a.id,c.id);count++)for(let seed=0;seed<20;seed++){const args={activityId:a.id,categoryId:c.id,count,seed,n:seed+1};const x=createExercise(args);assert.deepEqual(x,createExercise(args));assert.equal(x.options.length,count);assert.equal(new Set(x.options).size,count);assert.equal(x.options.filter(id=>id===x.target).length,1);for(const id of x.options){const inCat=items.find(i=>i.id===id).categoryId===c.id;assert.equal(inCat,a.id==='vocab'?id===x.target:id!==x.target);assert.equal(evaluate(x,id),id===x.target?'Correcto':'Incorrecto');}assert.equal(evaluate(x,'Sin respuesta'),'Sin respuesta');}});
 test('same seed reproduces session, different seeds vary positions and targets',()=>{const a={activityId:'vocab',categoryId:'animals',count:3,n:1};const variants=Array.from({length:30},(_,seed)=>createExercise({...a,seed}));assert.ok(new Set(variants.map(x=>x.options.join(','))).size>5);assert.equal(new Set(variants.map(x=>x.options.indexOf(x.target))).size,3);});

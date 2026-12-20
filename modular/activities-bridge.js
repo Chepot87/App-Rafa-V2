@@ -45,7 +45,14 @@
  window.addEventListener('beforeunload',e=>{if(noteInput?.value?.trim()&&!saveDraft()){e.preventDefault();e.returnValue=''}});
  const status=document.createElement('p');status.setAttribute('role','status');status.className='practice-export';document.querySelector('.main-content').after(status);
  function refresh(){const failed=J.failed();status.textContent=failed?J.labels(shellLocale())[2]:'';status.hidden=!failed}
- function sync(){document.title='Talk and Play';const language=shellLocale();document.documentElement.lang=language;const skip=document.getElementById('skip-link');if(skip)skip.textContent=({es:'Saltar al contenido',en:'Skip to content','pt-BR':'Ir para o conte\u00fado'})[language];const content=document.querySelector('.main-content');content?.setAttribute('id','activity-content');content?.setAttribute('tabindex','-1');if(skip)skip.onclick=e=>{e.preventDefault();content?.focus?.();content?.scrollIntoView?.({block:'start'})};try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
+ const groupLink=document.createElement('a');
+ groupLink.id='animal-groups';
+ groupLink.hidden=true;
+ document.querySelector('#screen-flashcards .screen-top').after(groupLink);
+ function sync(){document.title='Talk and Play';const language=shellLocale();document.documentElement.lang=language;const skip=document.getElementById('skip-link');if(skip)skip.textContent=({es:'Saltar al contenido',en:'Skip to content','pt-BR':'Ir para o conte\u00fado'})[language];const content=document.querySelector('.main-content');content?.setAttribute('id','activity-content');content?.setAttribute('tabindex','-1');if(skip)skip.onclick=e=>{e.preventDefault();content?.focus?.();content?.scrollIntoView?.({block:'start'})};try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;
+  groupLink.href=url+'&category=animals';
+  groupLink.textContent=({es:'Jugar por grupos de animales',en:'Play by animal group','pt-BR':'Jogar por grupo de animais'})[language];
+  refresh()}
  // Capture actual controls separately from assessed responses.
  document.addEventListener('click',e=>{
   const b=e.target.closest('button,a,summary');if(!b||b.disabled||b.closest('[data-guide]')||b.id==='skip-link')return;
@@ -57,7 +64,7 @@
  document.addEventListener('change',e=>{if(e.target.id==='language-select'&&!saveDraft()){e.stopImmediatePropagation();return}if(e.target.matches('select'))J.append({...context(),kind:'setting',control:e.target.id,answer:e.target.value});queueMicrotask(refresh)},true);
  const open=openFlashcards;openFlashcards=function(id){const c=categories.find(c=>c.id===id);if(c)start('flashcards','',c.name);open(id)};
  const def=openDefaultFlashcards;openDefaultFlashcards=function(){if(!runs.flashcards)start('flashcards','',currentCat?.name||categories[0].name);def()};
- const rf=renderFlashcard;renderFlashcard=function(){rf();const i=currentCat?.items[fcIndex];if(i)showNote(log('flashcards',{kind:'view',exercise:fcIndex+1,category:currentCat.name,stimulus:i.word,answerId:i.id}))};
+ const rf=renderFlashcard;renderFlashcard=function(){rf();groupLink.hidden=currentCat?.id!=='animales';const i=currentCat?.items[fcIndex];if(i)showNote(log('flashcards',{kind:'view',exercise:fcIndex+1,category:currentCat.name,stimulus:i.word,answerId:i.id}))};
  const prev=fcPrev;fcPrev=function(){prev();refresh()};
  const next=fcNext;fcNext=function(){if(currentCat&&fcIndex===currentCat.items.length-1)log('flashcards',{kind:'complete',exercise:fcIndex+1,category:currentCat.name});next();refresh()};
  const bq=buildQuiz;buildQuiz=function(){start('quiz');bq()};

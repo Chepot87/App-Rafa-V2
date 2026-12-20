@@ -21,9 +21,9 @@ const topics = {
     ['Prepare o perfil', 'Procure o apelido antes de adicionar outro perfil.', 'Use apenas dados fictícios. Salve as alterações.', 'Confira o código do perfil antes de iniciar a sessão.']
   ],
   setup: [
-    ['Prepara la sesión', 'Verifica el perfil ficticio.', 'Elige la actividad, la categoría y el número de opciones.', 'Comienza la actividad y acompaña al niño.'],
-    ['Set up the session', 'Check the demo profile.', 'Choose the activity, category and number of choices.', 'Start the activity and stay with the child.'],
-    ['Prepare a sessão', 'Confira o perfil fictício.', 'Escolha a atividade, a categoria e o número de opções.', 'Inicie a atividade e acompanhe a criança.']
+    ['Prepara la sesión', 'Verifica el perfil ficticio.', 'Elige categoría, actividad y cantidad de imágenes. En Animales puedes elegir un grupo.', 'Comienza la actividad y acompaña al niño.'],
+    ['Set up the session', 'Check the demo profile.', 'Choose a category, activity and number of pictures. In Animals you can choose a group.', 'Start the activity and stay with the child.'],
+    ['Prepare a sessão', 'Confira o perfil fictício.', 'Escolha a categoria, a atividade e o número de imagens. Em Animais, você pode escolher um grupo.', 'Inicie a atividade e acompanhe a criança.']
   ],
   child: [
     ['Vamos a jugar', 'Mira las tarjetas con un adulto.', 'Toca tu respuesta. Puedes cambiarla.', 'Cuando termines, pasa la pantalla al adulto.'],
@@ -74,7 +74,7 @@ const topics = {
 
 const routes = {
   patientNew:'patients', patientEdit:'patients', detail:'patients',
-  childHome:'play', childCategories:'play', practice:'play', practiceReport:'history'
+  childHome:'play', childCategories:'play', animalMenu:'play', animalChoice:'play', practice:'play', practiceReport:'history'
 };
 
 export function guideFor(page, locale) {
