@@ -70,6 +70,18 @@ export function attemptExample(locale, row) {
   }));
 }
 
+const hasObservation = row => typeof row.note === 'string' && row.note.trim().length > 0;
+
+// Keep the exact text on its own confirmed attempt. Never match by word or
+// by the observation text, which can repeat within a session.
+export function sessionObservations(rows, locale) {
+  return rows.filter(hasObservation).map(row => ({
+    context: attemptExample(locale, row) ||
+      translate(locale, 'exerciseAttempt', {e: row.exercise, a: row.attempt}),
+    text: row.note
+  }));
+}
+
 // Link retries only to their own exercise and stimulus. Preserve ordinal gaps and
 // bound the examples, never the underlying counts, per-attempt log or notes.
 function examples(rows, locale) {
@@ -80,7 +92,10 @@ function examples(rows, locale) {
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(row);
   }
-  const groups = [...grouped.values()], chosen = new Set();
+  // Single annotated attempts appear in full below. Keep retry sequences
+  // together even when one or more of their attempts have an observation.
+  const groups = [...grouped.values()].filter(g => g.length > 1 || !hasObservation(g[0]));
+  const chosen = new Set();
   const priorities = [
     r => r.attempt > 1, r => r.result === 'Sin respuesta',
     r => validLabels(r.used).length > 0, r => r.result === 'Incorrecto', hasModel
@@ -133,8 +148,10 @@ export function draftSession(rows, locale) {
 
   const lines = examples(rows,locale);
   if (lines.length) sections.push(t('reportExamples') + '\n' + lines.join('\n'));
-  const notes = rows.filter(r => r.note?.trim()).map(r =>
-    t('draftItem', {e:r.exercise, a:r.attempt, note:r.note}));
-  if (notes.length) sections.push(t('draftObs', {notes:notes.join('\n')}));
+  const notes = sessionObservations(rows, locale);
+  if (notes.length) {
+    sections.push(t('draftObs', {legend:t('observationLegend')}));
+    for (const {context, text} of notes) sections.push(t('draftItem', {context, note:text}));
+  }
   return sections.filter(Boolean).join('\n');
 }

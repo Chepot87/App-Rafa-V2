@@ -7,7 +7,7 @@ module.exports=async function noteRecoveryQA({page,base,storeKey}){
  const browser=page.context().browser();
  const profile={id:'P001',age:5,name:'QA'};
  const row={exercise:1,attempt:1,activity:'vocab',category:'Animales',target:'dog',answer:'dog',
-  result:'Correcto',note:'',offered:[],used:[]};
+  result:'Correcto',note:'Private QA original',offered:[],used:[]};
  const fixture={schemaVersion:3,resume:null,patients:[profile],notes:{},goals:{},assignments:[],
   practiceRuns:[],events:[],sessions:[{id:'reviewed',patient:profile.id,category:row.category,activity:row.activity,
    date:'2026-12-20T00:00:00Z',rows:[row],note:'QA reviewed',approved:true,shared:true}]};
@@ -81,10 +81,14 @@ module.exports=async function noteRecoveryQA({page,base,storeKey}){
    assert.ok(await second.locator('#copy-note').isEnabled());
    await second.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{window.copied=true}}}));
    assert.ok(!(await family.locator('#app').innerText()).includes('Borrador QA'));
+   await second.locator('.report-observations summary').click();
+   assert.equal(await second.locator('.report-observations p').innerText(),row.note);
+   assert.equal(await second.locator('#reportnote').inputValue(),changed);
    await field.fill('QA changed again');
    await editor.waitForFunction(k=>!JSON.parse(localStorage.getItem(k)).sessions[0].shared,storeKey);
    await family.locator('.panel strong').waitFor({state:'detached'});
    await second.locator('#storage-reload').waitFor();
+   assert.equal(await second.locator('.report-observations').count(),0);
    for(const selector of ['#copy-note','#review-note','#share-summary','#report-scope','[data-act=xlsx]','[data-act=csv]','[data-act=assign]']){
     assert.ok(await second.locator(selector).isDisabled(),selector);
    }

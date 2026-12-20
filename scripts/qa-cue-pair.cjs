@@ -57,6 +57,7 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
    await field.waitFor();
    const record=(await read()).sessions.at(-1);
    assert.equal(record.rows.length,6);
+   assert.equal(await p.locator('.report-observations').count(),0);
    assert.equal(record.approved,false);
    runs.push(record.rows.map(r=>[r.exercise,r.attempt,r.target,r.answer,r.result]));
    assert.deepEqual(await p.locator('.report-metrics dd').allTextContents(),['2 / 5','1 / 1','3 / 6']);
