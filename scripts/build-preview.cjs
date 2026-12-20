@@ -24,6 +24,7 @@ const ASSETS=[
   'img/actions/build.svg','img/actions/kick.svg','img/actions/paint.svg','img/actions/read.svg','img/actions/wash.svg','img/actions/water.svg',
   'img/categories/cuerpo/cabeza-display.webp','img/categories/lugares/cine-fixed.webp','img/categories/lugares/parque.webp','img/categories/lugares/restaurante.webp',
   'js/actions.js','js/app.js','js/data.js','js/i18n.js','js/locales/en.js','js/locales/pt.js',
+  'modular/guide.css','modular/core/guide.mjs','modular/core/activities-guide.mjs',
   'modular/activities-bridge.js','modular/activities.css','modular/activities.html',
   'modular/content/catalog-alpha.mjs','modular/content/catalog.mjs','modular/content/v1-catalog.mjs',
   'modular/core/activity-runtime.mjs','modular/core/event-log.mjs','modular/core/i18n.mjs','modular/core/persistence.mjs','modular/core/speech.mjs','modular/core/session-report.mjs',

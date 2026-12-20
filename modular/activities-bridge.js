@@ -48,7 +48,7 @@
  function sync(){document.title='Talk and Play';const language=shellLocale();document.documentElement.lang=language;const skip=document.getElementById('skip-link');if(skip)skip.textContent=({es:'Saltar al contenido',en:'Skip to content','pt-BR':'Ir para o conte\u00fado'})[language];const content=document.querySelector('.main-content');content?.setAttribute('id','activity-content');content?.setAttribute('tabindex','-1');if(skip)skip.onclick=e=>{e.preventDefault();content?.focus?.();content?.scrollIntoView?.({block:'start'})};try{localStorage.setItem('talk-play-modular-language-v1',language)}catch{}const label={'es':'Volver a las actividades','en':'Back to activities','pt-BR':'Voltar \u00e0s atividades'}[language];const url='modular/index.html?portal=child&lang='+encodeURIComponent(language)+'&patient='+encodeURIComponent(patient||'');document.getElementById('portal-back').textContent=label;document.getElementById('portal-back').href=url;document.getElementById('portal-home').href=url;refresh()}
  // Capture actual controls separately from assessed responses.
  document.addEventListener('click',e=>{
-  const b=e.target.closest('button,a,summary');if(!b||b.disabled||b.id==='skip-link')return;
+  const b=e.target.closest('button,a,summary');if(!b||b.disabled||b.closest('[data-guide]')||b.id==='skip-link')return;
   if(b.closest?.('.response-note'))return;if(!saveDraft()){e.preventDefault();e.stopImmediatePropagation();return}
   const ctx=context(),before=actionState?.support,choice=b.closest('#action-support .action-choice');
   J.append({...ctx,kind:'control',control:b.id||b.getAttribute('onclick')||b.className||b.tagName,answer:(b.getAttribute('aria-label')||b.textContent||'').trim().slice(0,180)});

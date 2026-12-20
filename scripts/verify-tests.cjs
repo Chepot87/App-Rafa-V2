@@ -1,6 +1,6 @@
 ﻿// Keep a regression floor: a green run with missing test files is not a pass.
 const {spawnSync}=require('node:child_process');
-const MIN_TESTS=117;
+const MIN_TESTS=119;
 function verifyTap(output,minimum=MIN_TESTS){
  const counts={};
  for(const line of output.split(/\r?\n/)){
