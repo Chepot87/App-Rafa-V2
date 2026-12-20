@@ -1,5 +1,7 @@
 // Exercise the same fictional starting state twice in isolated browser contexts.
-// Only the timing of the visual cue changes. No source or scoring overrides.
+// Compare the review route and the shortcuts with identical stimuli and choices.
+// Count specialist button presses from the first card through Finish, including
+// cues and explicit no response. Exclude the child's selections and setup.
 const assert=require('node:assert/strict');
 
 module.exports=async function verifyCuePair({page,base,storeKey}){
@@ -27,7 +29,8 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
  } finally {await source.close()}
 
  const runs=[];
- for(const [cued,hits] of [[[1,3],2],[[2,4],0]]){
+ const reviewed=new Map();
+ for(const [quick,cued,hits] of [[false,[1,3],2],[false,[2,4],0],[true,[1,3],2],[true,[2,4],0]]){
   const isolated=await browser.newContext({viewport,storageState:state});
   try{
    const p=await isolated.newPage();
@@ -35,6 +38,13 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
    p.on('pageerror',e=>errors.push(e.message));
    p.setDefaultTimeout(6000);
    await p.goto(url);
+   await p.evaluate(()=>{
+    window.adultPresses=[];
+    document.addEventListener('click',event=>{
+     const action=event.target.closest('[data-act]')?.dataset.act;
+     if(action&&!action.startsWith('answer:'))window.adultPresses.push(action);
+    },true);
+   });
    const read=()=>p.evaluate(key=>JSON.parse(localStorage.getItem(key)),storeKey);
    for(let i=0;i<6;i++){
     await p.locator('[data-act^="answer:"]').first().waitFor();
@@ -50,8 +60,12 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
      await action(p,'used:Visual');
      await p.locator('[data-act="used:Visual"][aria-pressed=true]').waitFor();
     }
-    await action(p,'record');
-    await action(p,i===5?'finish':i===2?'repeat':'next');
+    const next=i===5?'finish':i===2?'repeat':'next';
+    if(quick&&next!=='finish')await action(p,'record:'+next);
+    else{
+     await action(p,'record');
+     await action(p,next);
+    }
    }
    const field=p.locator('#reportnote');
    await field.waitFor();
@@ -59,6 +73,16 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
    assert.equal(record.rows.length,6);
    assert.equal(await p.locator('.report-observations').count(),0);
    assert.equal(record.approved,false);
+   const presses=await p.evaluate(()=>window.adultPresses);
+   assert.equal(presses.length,quick?18:23,presses.join(', '));
+   assert.equal(presses.filter(a=>a==='record').length,quick?1:6);
+   assert.equal(new Set(record.rows.map(r=>r.attemptId)).size,6);
+   assert.equal((await read()).events.length,6);
+   const evidenceRows=record.rows.map(({attemptId,eventIds,...r})=>r);
+   const result={note:record.note,rows:evidenceRows};
+   if(quick)assert.deepEqual(result,reviewed.get(hits));
+   else reviewed.set(hits,result);
+   console.log('Adult presses',quick?'direct':'review',presses.length,'visual',hits+'/2');
    runs.push(record.rows.map(r=>[r.exercise,r.attempt,r.target,r.answer,r.result]));
    assert.deepEqual(await p.locator('.report-metrics dd').allTextContents(),['2 / 5','1 / 1','3 / 6']);
    assert.equal(await p.locator('.cue-line').count(),1);
@@ -78,5 +102,5 @@ module.exports=async function verifyCuePair({page,base,storeKey}){
    console.log('Cue comparison verified: '+hits+'/2, 5 exercises, 6 attempts, 3 correct, 1 no response');
   }finally{await isolated.close()}
  }
- assert.deepEqual(runs[0],runs[1]);
+ for(const run of runs.slice(1))assert.deepEqual(run,runs[0]);
 };

@@ -28,6 +28,9 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   await find('[data-act^="answer:"]').first().waitFor();
   const exercise=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).resume.active.exercise,storeKey);
   await click('go:record');
+  for(const choice of ['record','record:next','record:repeat']){
+   assert.ok(await find('[data-act="'+choice+'"]').isDisabled());
+  }
   await click('model');
   await click('answer:'+exercise.options.find(o=>o!==exercise.target));
   await click('go:record');
@@ -41,21 +44,79 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   });
   await find('[data-act="used:Visual"][aria-pressed="true"]').waitFor();
   assert.equal(await find('#obs').inputValue(),'Private QA <observation> & ñ');
-  await click('record');
-  await click('repeat');
+  const readResume=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)).resume,storeKey);
+  const repeat=find('[data-act="record:repeat"]');
+  await check(locale+' save controls with a model');
+  for(const [action,label] of [['record:repeat','saveRepeat'],['record:next','saveNext'],['record','saveReview']]){
+   const button=find('[data-act="'+action+'"]');
+   assert.ok((await button.innerText()).includes(translate(locale,label)));
+   const box=await button.boundingBox();
+   assert.ok(box.height>=44&&box.width>=44);
+  }
+  await repeat.focus();
+  await page.keyboard.press('Enter');
+  await find('[data-act^="answer:"]').first().waitFor();
+  const again=await readResume();
+  assert.deepEqual(again.active.exercise,exercise);
+  assert.equal(again.active.rows.length,1);
+  assert.notEqual(again.attempt.id,again.active.rows[0].attemptId);
+  assert.equal(again.attempt.answer,null);
+  assert.deepEqual(again.attempt.used,[]);
+  await page.reload();
+  await find('[data-act^="answer:"]').first().waitFor();
+  assert.deepEqual(await readResume(),again);
   await click('answer:'+exercise.target);
   await click('go:record');
   await click('offered:Visual');
   await click('used:Visual');
   await find('[data-act="used:Visual"][aria-pressed=true]').waitFor();
   await find('#obs').fill('Private QA retry\nSegunda línea');
-  await click('record');
-  await click('next');
+  await find('#mode').selectOption('Imitado');
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).resume.attempt.mode==='Imitado',storeKey);
+  // Simulate a full browser store at confirmation in the isolated test context.
+  const beforeFailure=await readResume();
+  await page.evaluate(k=>{
+   const write=Storage.prototype.setItem;
+   Storage.prototype.setItem=function(key,value){
+    if(key===k){
+     Storage.prototype.setItem=write;
+     throw new DOMException('QA full','QuotaExceededError');
+    }
+    return write.call(this,key,value);
+   };
+  },storeKey);
+  await click('record:next');
+  await find('#storage-reload').waitFor();
+  assert.deepEqual(await readResume(),beforeFailure);
+  assert.equal(await find('#obs').inputValue(),'Private QA retry\nSegunda línea');
+  assert.equal(await find('#mode').inputValue(),'Imitado');
+  assert.equal(await find('[data-act="used:Visual"]').getAttribute('aria-pressed'),'true');
+  // Two saves scheduled before the first lock resolves must confirm just one row.
+  await page.evaluate(()=>{
+   const button=document.querySelector('[data-act="record:next"]');
+   button.click();
+   button.click();
+  });
+  await find('[data-act^="answer:"]').first().waitFor();
+  const next=await readResume();
+  assert.equal(next.active.exercise.n,2);
+  assert.equal(next.active.rows.length,2);
+  assert.equal(next.active.rows[1].exposed,true);
+  assert.equal(next.active.rows[1].mode,'Imitado');
+  assert.equal(next.active.rows[1].attempt,2);
+  assert.equal(next.attempt.note,'');
+  assert.equal(next.attempt.mode,'');
   await click('go:record');
   await click('noanswer');
   await find('[data-act="record"]:enabled').waitFor();
   await find('#obs').fill('Private QA pause');
   await click('record');
+  await find('[data-act="finish"]').waitFor();
+  await check(locale+' session choices after explicit nonresponse');
+  assert.equal(await find('.attempt-review .report-log li:visible').count(),3);
+  assert.equal(await find('.attempt-review .report-observation').count(),3);
+  assert.equal(await find('.attempt-review .report-log li strong').last().textContent(),translate(locale,'exerciseAttempt',{e:2,a:1}));
+  assert.ok(await find('.attempt-review').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   await click('finish');
   const field=find('#reportnote');
   await field.waitFor();

@@ -31,9 +31,9 @@ const topics = {
     ['Vamos brincar', 'Veja os cartões com um adulto.', 'Toque na sua escolha. Você pode mudar de ideia.', 'Quando terminar, devolva a tela ao adulto.']
   ],
   record: [
-    ['Confirma un intento', 'Verifica la selección o marca que no hubo respuesta.', 'Distingue las ayudas que ofreciste de las que se usaron.', 'Anota solo lo que observaste y registra el intento.'],
-    ['Confirm an attempt', 'Check the choice or mark no response.', 'Separate the aids you offered from those actually used.', 'Note only what you observed and record the attempt.'],
-    ['Confirme uma tentativa', 'Confira a escolha ou marque que não houve resposta.', 'Separe as ajudas oferecidas das que foram usadas.', 'Anote apenas o que observou e registre a tentativa.']
+    ['Confirma un intento', 'Verifica la selección o marca que no hubo respuesta.', 'Distingue las ayudas que ofreciste de las que se usaron.', 'Guarda y avanza o repite. Para terminar, elige «Guardar y ver resumen».'],
+    ['Confirm an attempt', 'Check the choice or mark no response.', 'Separate the aids you offered from those actually used.', 'Save and continue or repeat. To finish, choose “Save and review”.'],
+    ['Confirme uma tentativa', 'Confira a escolha ou marque que não houve resposta.', 'Separe as ajudas oferecidas das que foram usadas.', 'Salve e avance ou repita. Para encerrar, escolha “Salvar e ver resumo”.']
   ],
   review: [
     ['Elige cómo seguir', 'Revisa el intento registrado.', 'Repite para añadir un intento al mismo ejercicio o pasa al siguiente.', 'Finaliza la sesión para crear el borrador.'],
