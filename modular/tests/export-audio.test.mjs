@@ -87,3 +87,41 @@ test('approved session note and its confirmed rows agree in the cumulative XLSX 
  assert.doesNotMatch(journal.csv('es','P001'),/QA draft|QA detail|QA unrelated/);
  assert.equal(Object.values(journal.workbook('es','P001'))[1].length,1);
 });
+
+test('reviewed session and cumulative XLSX agree on confirmed attempts and isolate profiles',()=>{
+ const {journal,xlsx,storage}=setup();
+ const session=(id,patient,approved,note)=>({
+   id,patient,approved,note,activity:'vocab',category:'Animales',
+   rows:['Correcto','Incorrecto','Correcto','Sin respuesta'].map((result,i)=>({
+     exercise:[1,2,2,3][i],attempt:i===2?2:1,attemptId:id+'-try-'+i,activity:'vocab',
+     offered:i<3?['Visual']:[],used:i===0||i===2?['Visual']:[],result
+   }))
+ });
+ storage.setItem('talk-play-modular-preview-v2-full-catalog',JSON.stringify({
+   patients:[{id:'P001',name:'A',goal:'profile-extra'},{id:'P002',name:'B'}],
+   sessions:[session('one','P001',true,'Reviewed · niño → ação'),
+             session('old','P001',true,'previous-note'),session('pending','P001',false,'unreviewed-note'),
+             session('other','P002',true,'other-profile-note')]
+ }));
+ for(const id of ['one',null]){
+   const book=journal.workbook('en','P001',id);
+   const detail=parseZip(xlsx(book))['xl/worksheets/sheet2.xml'];
+   const csv=journal.csv('en','P001',id);
+   for(const data of [detail,csv]){
+     assert.equal(data.split('Reviewed · niño → ação').length,2);
+     assert.equal(data.includes('profile-extra'),!id);
+     assert.equal(data.includes('previous-note'),!id);
+     assert.doesNotMatch(data,/unreviewed-note|other-profile-note/);
+   }
+   const [, ...records]=book['All records'];
+   const answers=records.filter(r=>r[35]==='answer');
+   const factor=id?1:2;
+   assert.equal(answers.length,4*factor);
+   assert.equal(answers.filter(r=>r[9]===2).length,factor);
+   assert.equal(answers.filter(r=>r[28]).length,3*factor);
+   assert.equal(answers.filter(r=>r[17]).length,2*factor);
+   const totals=book.Summary.at(-1);
+   assert.deepEqual([totals[2],totals[3],totals[4],totals[5],totals[8]],
+                    [4,2,1,1,2].map(n=>n*factor));
+ }
+});

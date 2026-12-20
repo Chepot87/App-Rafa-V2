@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const {readFileSync}=require('node:fs');
 
 // The parent runner provides an isolated browser context and a loopback HTTP origin.
 module.exports = async function reportQA({page, base, storeKey, check}) {
@@ -18,6 +19,7 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   await find('nav [data-act="go:patients"]').click();
   await click('go:patientNew');
   await find('#newalias').fill('QA Report');
+  await find('#newgoal').fill('QA profile goal only');
   await click('createPatient');
   await click('go:setup');
   await find('#activity').selectOption('vocab');
@@ -64,10 +66,30 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   assert.equal(await find('.report-log li').count(),3);
   assert.equal(await find('.report-log observation').count(),0);
   await check(locale+' session log, model, nonresponse and retry');
+  assert.ok(await find('#report-scope').isDisabled());
   await find('#review-note').check();
   await find('#share-summary').check();
   await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).sessions[0].shared,storeKey);
   assert.ok(await find('#copy-note').isEnabled());
+  const scope=find('#report-scope');
+  assert.equal(await scope.inputValue(),'session');
+  for (const choice of ['session','profile']){
+    await scope.selectOption(choice);
+    assert.equal(await find('#scope-info').innerText(),translate(locale,choice==='session'?'scopeSessionInfo':'scopeHistoryInfo'));
+    for(const format of ['xlsx','csv']){
+      const [download]=await Promise.all([page.waitForEvent('download'),click(format)]);
+      const data=readFileSync(await download.path());
+      assert.ok(download.suggestedFilename().includes(choice==='session'?'-session-':'-history-'));
+      assert.ok(download.suggestedFilename().endsWith('.'+format));
+      // The offline XLSX writer stores XML without compression. The unit suite also
+      // opens the ZIP and parses its sheets with a separate reader.
+      if(format==='xlsx')assert.equal(data.readUInt32LE(0),0x04034b50);
+      assert.equal(data.includes(Buffer.from('QA profile goal only')),choice==='profile');
+      assert.ok(data.includes(Buffer.from('Private QA')));
+      assert.ok(data.includes(Buffer.from(translate(locale,'reportCueScore',{correct:1,used:2}))));
+    }
+  }
+  await check(locale+' scoped note downloads');
   // Test copying without touching the computer's actual clipboard.
   await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>{window.qaCopy=v}}}));
   await find('#copy-note').click();
@@ -83,7 +105,7 @@ module.exports = async function reportQA({page, base, storeKey, check}) {
   await field.fill(updated);
   await page.waitForFunction(k=>!JSON.parse(localStorage.getItem(k)).sessions[0].approved,storeKey);
   assert.equal((await session()).shared,false);
-  for(const selector of ['#copy-note','#share-summary','[data-act=xlsx]','[data-act=csv]','[data-act=assign]'])assert.ok(await find(selector).isDisabled(),selector);
+  for(const selector of ['#copy-note','#report-scope','#share-summary','[data-act=xlsx]','[data-act=csv]','[data-act=assign]'])assert.ok(await find(selector).isDisabled(),selector);
   await find('#global-language').selectOption(locale==='es'?'en':'es');
   assert.equal(await field.inputValue(),updated);
   assert.ok(!await page.evaluate(k=>window.TalkPlayJournal.csv('en', JSON.parse(localStorage.getItem(k)).patients[0].id).includes('Private QA'),storeKey));
