@@ -63,3 +63,25 @@ test('18A XLSX sanitizes XML-invalid code points and nonfinite numbers without d
  const {xlsx}=setup(),parts=parseZip(xlsx({Summary:[['ok\uFFFE\uFFFF\u0000\uD800😀 & <',Infinity,-Infinity,NaN,123,'=1+1']]})),xml=parts['xl/worksheets/sheet1.xml'];
  assert.doesNotMatch(xml,/[\uFFFE\uFFFF\u0000]|<v>(?:Infinity|-Infinity|NaN)<\/v>|<f(?:\s|>)/);assert.match(xml,/ok.* &amp; &lt;/);assert.match(xml,/<v>123<\/v>/);assert.match(xml,/=1\+1/);
 });
+
+test('approved session note and its confirmed rows agree in the cumulative XLSX and CSV; re-edit hides both',async()=>{
+ const {draftSession}=await import('../core/session-report.mjs');
+ const {journal,xlsx,storage}=setup(),key='talk-play-modular-preview-v2-full-catalog';
+ const rows=[0,1].map(i=>({attemptId:'at'+i,exercise:1,attempt:i+1,target:'cat',answer:i?'cat':'dog',
+   category:'Animales',activity:'vocab',offered:['Visual'],used:i?['Visual']:[],result:i?'Correcto':'Incorrecto',note:i?'QA detail':'',locale:'es'}));
+ const session={id:'r1',patient:'P001',approved:true,activity:'vocab',category:'Animales',rows,note:draftSession(rows,'es')};
+ const data={patients:[{id:'P001',name:'QA-A'},{id:'P002',name:'QA-B'}],sessions:[session,{...session,id:'r2',patient:'P002',note:'QA unrelated'}]};
+ storage.setItem(key,JSON.stringify(data));
+ for(const locale of ['es','en','pt-BR']){
+   const book=journal.workbook(locale,'P001'),[summary,detail]=Object.values(book);
+   assert.equal(detail.length,4);assert.equal(summary[7][2],2);assert.equal(summary[7][3],1);
+   assert.equal(detail.filter(r=>r[35]==='professional-note'&&r[25]===session.note).length,1);
+   assert.equal(detail.filter(r=>r[35]==='answer'&&r[17]==='Visual').length,1);
+   const csv=journal.csv(locale,'P001','r1');assert.ok(csv.includes(session.note));assert.ok(!csv.includes('QA unrelated'));
+ }
+ const xml=parseZip(xlsx(journal.workbook('es','P001')))['xl/worksheets/sheet2.xml'];
+ assert.match(xml,/Aciertos con esta pista: 1\/1/);assert.doesNotMatch(xml,/QA unrelated/);
+ session.approved=false;session.note='QA draft';storage.setItem(key,JSON.stringify(data));
+ assert.doesNotMatch(journal.csv('es','P001'),/QA draft|QA detail|QA unrelated/);
+ assert.equal(Object.values(journal.workbook('es','P001'))[1].length,1);
+});

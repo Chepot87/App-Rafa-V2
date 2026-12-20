@@ -15,7 +15,7 @@ const ASSETS=[
   'js/actions.js','js/app.js','js/data.js','js/i18n.js','js/locales/en.js','js/locales/pt.js',
   'modular/activities-bridge.js','modular/activities.css','modular/activities.html',
   'modular/content/catalog-alpha.mjs','modular/content/catalog.mjs','modular/content/v1-catalog.mjs',
-  'modular/core/activity-runtime.mjs','modular/core/event-log.mjs','modular/core/i18n.mjs','modular/core/persistence.mjs','modular/core/speech.mjs',
+  'modular/core/activity-runtime.mjs','modular/core/event-log.mjs','modular/core/i18n.mjs','modular/core/persistence.mjs','modular/core/speech.mjs','modular/core/session-report.mjs',
   'modular/index.html','modular/original-xlsx.js','modular/practice-journal.js'
 ];
 function build(ref='HEAD',branch=process.env.GITHUB_HEAD_REF||process.env.GITHUB_REF_NAME||git(['branch','--show-current']).toString().trim()||'detached'){
