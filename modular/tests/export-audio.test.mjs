@@ -14,8 +14,10 @@ function parseZip(bytes){
  const dir=mkdtempSync(join(tmpdir(),'talk-play-xlsx-')),file=join(dir,'report.xlsx');writeFileSync(file,bytes);
  try{
   if(process.platform==='win32'){
-   const command="Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead($env:TP_TEST_XLSX); try { $out=@{}; foreach($e in $z.Entries){$r=[IO.StreamReader]::new($e.Open());try{$s=$r.ReadToEnd();$null=[xml]$s;$out[$e.FullName]=$s}finally{$r.Dispose()}}; $out | ConvertTo-Json -Compress } finally {$z.Dispose()}";
-   return JSON.parse(execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{encoding:'utf8',env:{...process.env,TP_TEST_XLSX:file}}));
+   const command="Add-Type -AssemblyName System.IO.Compression.FileSystem; $z=[IO.Compression.ZipFile]::OpenRead($env:TP_TEST_XLSX); try { $out=@{}; foreach($e in $z.Entries){$r=[IO.StreamReader]::new($e.Open());try{$s=$r.ReadToEnd();$null=[xml]$s;$out[$e.FullName]=$s}finally{$r.Dispose()}}; [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($out | ConvertTo-Json -Compress)))) } finally {$z.Dispose()}";
+   // Transport Unicode XML as ASCII on Windows, independent of the active console code page.
+   const encoded=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{encoding:'utf8',env:{...process.env,TP_TEST_XLSX:file}});
+   return JSON.parse(Buffer.from(encoded,'base64').toString('utf8'));
   }
   const code="import sys,zipfile,json,xml.etree.ElementTree as ET\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None\n parts={n:z.read(n).decode('utf-8') for n in z.namelist()}\n for value in parts.values(): ET.fromstring(value)\n print(json.dumps(parts))";
   return JSON.parse(execFileSync('python3',['-c',code,file],{encoding:'utf8'}));
@@ -68,7 +70,7 @@ test('approved session note and its confirmed rows agree in the cumulative XLSX 
  const {draftSession}=await import('../core/session-report.mjs');
  const {journal,xlsx,storage}=setup(),key='talk-play-modular-preview-v2-full-catalog';
  const rows=[0,1].map(i=>({attemptId:'at'+i,exercise:1,attempt:i+1,target:'cat',answer:i?'cat':'dog',
-   category:'Animales',activity:'vocab',offered:['Visual'],used:i?['Visual']:[],result:i?'Correcto':'Incorrecto',note:i?'QA detail':'',locale:'es'}));
+   category:'Animales',activity:'vocab',offered:['Visual'],used:i?['Visual']:[],result:i?'Correcto':'Incorrecto',note:i?'QA detail · niño → ação':'',locale:'es'}));
  const session={id:'r1',patient:'P001',approved:true,activity:'vocab',category:'Animales',rows,note:draftSession(rows,'es')};
  const data={patients:[{id:'P001',name:'QA-A'},{id:'P002',name:'QA-B'}],sessions:[session,{...session,id:'r2',patient:'P002',note:'QA unrelated'}]};
  storage.setItem(key,JSON.stringify(data));
@@ -80,7 +82,7 @@ test('approved session note and its confirmed rows agree in the cumulative XLSX 
    const csv=journal.csv(locale,'P001','r1');assert.ok(csv.includes(session.note));assert.ok(!csv.includes('QA unrelated'));
  }
  const xml=parseZip(xlsx(journal.workbook('es','P001')))['xl/worksheets/sheet2.xml'];
- assert.match(xml,/Aciertos con esta pista: 1\/1/);assert.doesNotMatch(xml,/QA unrelated/);
+ assert.match(xml,/Aciertos con esta pista: 1\/1/);assert.ok(xml.includes('QA detail · niño → ação'));assert.doesNotMatch(xml,/QA unrelated/);
  session.approved=false;session.note='QA draft';storage.setItem(key,JSON.stringify(data));
  assert.doesNotMatch(journal.csv('es','P001'),/QA draft|QA detail|QA unrelated/);
  assert.equal(Object.values(journal.workbook('es','P001'))[1].length,1);
