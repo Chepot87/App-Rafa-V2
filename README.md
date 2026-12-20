@@ -1,6 +1,13 @@
 # App Rafa V2
 
-Private development repository, inherited from App Rafa V1. V1 remains frozen. V2 is not deployed; inherited public metadata and URLs refer to V1. Development Gate CLOSED for new features; no patient data.
+Development repository for Talk and Play (App Rafa V2), inherited from App Rafa V1. V1 remains frozen. V2 has a Cloudflare development preview, not an approved production release. Development Gate CLOSED for new features; no patient data.
+
+## Project links
+
+- GitHub (Public): https://github.com/Chepot87/App-Rafa-V2
+- Cloudflare (Development preview): https://talk-and-play-modular-preview.norvakweb.workers.dev/
+
+Preview source-to-deployment linkage has not been independently verified.
 
 ## V2 planning and evidence
 
